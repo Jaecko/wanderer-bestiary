@@ -1,3 +1,8 @@
+# Wanderer Bestiary 1.0.5
+
+### Fixed
+- No more "Duplicate File Load Detected" warning on English clients: the English names now load from their own file, once.
+
 # Wanderer Bestiary 1.0.4
 
 ### Changed
