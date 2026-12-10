@@ -11,7 +11,7 @@ local U = W and W.Util
 local Safe, Clean = U.Safe, U.Clean
 
 local COUNTED_MOST = 400 -- corpses remembered (a kill counted once), forgotten past that
-local LOOT_MOST = 12 -- items kept for each creature (the most looted)
+local LOOT_MOST = 60 -- items kept for each creature (full: the one seen the longest ago makes room, never a rare one)
 local PAIR_DEAD, PAIR_LOOT = 4, 120 -- seconds a kill read by its name and one seen by its corpse are the same
 local MILESTONES = { [25] = true, [100] = true, [500] = true, [1000] = true }
 local TOTAL_MILESTONES = { [100] = true, [500] = true, [1000] = true, [2500] = true, [5000] = true, [10000] = true }
@@ -34,7 +34,7 @@ function ns.Journal()
 		db = {}
 		_G.WandererBestiaryDB = db
 	end
-	for _, key in ipairs({ "seen", "kills", "first", "last", "deaths", "loot" }) do
+	for _, key in ipairs({ "seen", "kills", "first", "last", "deaths", "loot", "lootAt" }) do
 		if type(db[key]) ~= "table" then db[key] = {} end
 	end
 	db.total, db.died, db.streak, db.best = db.total or 0, db.died or 0, db.streak or 0, db.best or 0
@@ -229,15 +229,21 @@ local lootRead = {} -- what this loot window already gave (its corpse, its slot,
 local function Keep(db, id, item, amount)
 	local list = db.loot[id] or {}
 	db.loot[id] = list
+	-- (when each was last looted: a counter, not a clock, so two in a second keep their order)
+	local at = db.lootAt[id] or {}
+	db.lootAt[id] = at
 	if not list[item] then
-		-- (full: the item looted the least makes room)
-		local size, least = 0, nil
+		-- (full: the item looted the longest ago makes room, a rare drop is not the one lost)
+		local size, oldest = 0, nil
 		for other, count in pairs(list) do
 			size = size + 1
-			if not least or count < list[least] then least = other end
+			if not oldest or (at[other] or 0) < (at[oldest] or 0)
+				or ((at[other] or 0) == (at[oldest] or 0) and count < list[oldest]) then oldest = other end
 		end
-		if size >= LOOT_MOST and least then list[least] = nil end
+		if size >= LOOT_MOST and oldest then list[oldest], at[oldest] = nil, nil end
 	end
+	db.lootSeq = (tonumber(db.lootSeq) or 0) + 1
+	at[item] = db.lootSeq
 	list[item] = (list[item] or 0) + amount
 end
 

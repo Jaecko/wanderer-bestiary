@@ -22,7 +22,6 @@ local WIDTH = 380
 local MODEL_HEIGHT = 210
 local GAP = 4
 local ALONE_HEIGHT = 600
-local ITEMS_MOST = 12
 local ITEM_SIZE = 28
 local ZOOM_LEAST, ZOOM_MOST = 0.6, 2.2
 local TURN_STEP = 0.35 -- a step of the cross, turning the model
@@ -313,7 +312,6 @@ local function Draw()
 			table.sort(list, function(a, b) return a.count > b.count end)
 			local perRow = math.floor((WIDTH - Skin.Margin() * 2 - 24) / (ITEM_SIZE + 4))
 			for at, entry in ipairs(list) do
-				if at > ITEMS_MOST then break end
 				local square = Item(at)
 				square.item = entry.item
 				square:Set(U.ItemIcon(entry.item), U.ItemQuality(entry.item))
@@ -321,7 +319,7 @@ local function Draw()
 				square:ClearAllPoints()
 				square:SetPoint("TOPLEFT", content, "TOPLEFT", ((at - 1) % perRow) * (ITEM_SIZE + 4), -(y + math.floor((at - 1) / perRow) * (ITEM_SIZE + 4)))
 			end
-			y = y + math.ceil(math.min(#list, ITEMS_MOST) / perRow) * (ITEM_SIZE + 4)
+			y = y + math.ceil(#list / perRow) * (ITEM_SIZE + 4)
 		end
 	end
 	content:SetHeight(math.max(1, y + 8))
