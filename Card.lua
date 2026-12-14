@@ -78,16 +78,14 @@ local function Row()
 		row:SetScript("OnEnter", function(self)
 			if self.onClick then self.hover:Show() end
 			if self.spell then
-				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-				pcall(GameTooltip.SetSpellByID, GameTooltip, self.spell)
-				GameTooltip:Show()
+				if Skin.ShowGameTip then Skin.ShowGameTip(self, { spell = self.spell }, "ANCHOR_LEFT") end
 			elseif self.tip then
 				Skin.ShowTip(self, self.tip)
 			end
 		end)
 		row:SetScript("OnLeave", function(self)
 			self.hover:Hide()
-			GameTooltip:Hide()
+			Skin.HideTip(self)
 		end)
 		row:SetScript("OnClick", function(self)
 			if not self.onClick then return end
