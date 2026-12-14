@@ -521,4 +521,9 @@ function ns.CardShown() return card ~= nil and card:IsShown() and shown or nil e
 function ns.CardOwner() return card and card:IsShown() and owner or nil end
 function ns.Card() return card end -- (tests)
 
-ns.OnChanged(function() if ns.CardShown() then Draw() end end)
+ns.OnChanged(function()
+	if ns.CardShown() then
+		Draw()
+		if Skin.RefreshHover then Skin.RefreshHover(card) end
+	end
+end)
