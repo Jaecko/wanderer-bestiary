@@ -452,7 +452,7 @@ function WandererBestiary_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 21 (UnitNote, Skin.Beside's opts, the pad marks): an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 21 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 27 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "bestiary",
 		addon = ADDON,
