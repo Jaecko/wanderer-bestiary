@@ -169,6 +169,23 @@ function ns.Habitat(id)
 	return out
 end
 
+-- The rares living on a map: { { creature, points = { { x, y }, ... } } } (every rare's habitat read once, the first time).
+local raresOf
+function ns.RaresOf(map)
+	if not raresOf then
+		raresOf = {}
+		for _, creature in ipairs(ns.All()) do
+			if creature.rank == 2 or creature.rank == 4 then
+				for _, part in ipairs(ns.Habitat(creature.id)) do
+					raresOf[part.map] = raresOf[part.map] or {}
+					table.insert(raresOf[part.map], { creature = creature, points = part.points })
+				end
+			end
+		end
+	end
+	return raresOf[map] or EMPTY
+end
+
 -- The spells it casts the game knows: { id, name, icon }.
 function ns.Spells(creature)
 	local out = {}

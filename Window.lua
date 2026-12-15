@@ -504,6 +504,21 @@ function ns.Init()
 			if ns.Hidden(creature, (db.seen[id] or db.kills[id]) and true or false) then return {} end
 			return ns.Habitat(id)
 		end,
+		-- (the rares of a map, for the atlas: { { id, name, level, met, points } }; those the surprise keeps left out)
+		Rares = function(map)
+			local rares = {}
+			if not (On() and map) then return rares end
+			local db = ns.Journal()
+			for _, rare in ipairs(ns.RaresOf(map)) do
+				local creature = rare.creature
+				local met = (db.seen[creature.id] or db.kills[creature.id]) and true or false
+				if not ns.Hidden(creature, met) then
+					rares[#rares + 1] = { id = creature.id, name = met and creature.name or L.UNKNOWN_NAME, level = ns.Levels(creature),
+						met = met, points = rare.points }
+				end
+			end
+			return rares
+		end,
 		-- (its name once met, "???" before; its portrait on a texture: false when it cannot be drawn)
 		Name = function(id)
 			if not On() then return nil end
