@@ -20,6 +20,7 @@ end
 
 local WIDTH = 380
 local MODEL_HEIGHT = 210
+local MODEL_SHARE, MODEL_LEAST, MODEL_MOST = 0.35, 150, 380 -- the model: a share of the card's height, between two bounds
 local GAP = 4
 local ALONE_HEIGHT = 600
 local ITEM_SIZE = 28
@@ -27,6 +28,7 @@ local ZOOM_LEAST, ZOOM_MOST = 0.6, 2.2
 local TURN_STEP = 0.35 -- a step of the cross, turning the model
 
 local card, scroll, content, bar, owner
+local cardWide, drawnWide = 380, nil -- (its width now, the width the words were last drawn for)
 local shown -- the creature shown
 local texts, rows, rules, used = {}, {}, {}, { texts = 0, rows = 0, rules = 0 }
 local items = {}
@@ -50,7 +52,7 @@ local function Text(template, role)
 	text:SetFontObject(Skin.FontFor and Skin.FontFor(template) or template)
 	text:SetTextColor(c[1], c[2], c[3])
 	text:ClearAllPoints()
-	text:SetWidth(WIDTH - Skin.Margin() * 2 - 24)
+	text:SetWidth(cardWide - Skin.Margin() * 2 - 24)
 	text:Show()
 	return text
 end
@@ -308,7 +310,7 @@ local function Draw()
 			local list = {}
 			for item, count in pairs(loot) do list[#list + 1] = { item = item, count = count } end
 			table.sort(list, function(a, b) return a.count > b.count end)
-			local perRow = math.floor((WIDTH - Skin.Margin() * 2 - 24) / (ITEM_SIZE + 4))
+			local perRow = math.floor((cardWide - Skin.Margin() * 2 - 24) / (ITEM_SIZE + 4))
 			for at, entry in ipairs(list) do
 				local square = Item(at)
 				square.item = entry.item
@@ -388,110 +390,123 @@ local function MakeModel(parent)
 	return holder
 end
 
+-- The card is a sheet: the width yours (a share of its height goes to the model, the rest to the scrolled words).
 local function Create()
-	card = Skin.CreateWindow("WandererBestiaryCard", "MEDIUM")
-	if Skin.PadWindow then Skin.PadWindow(card, { side = true }) end
-	card:SetWidth(WIDTH)
-	card:EnableMouse(true)
-	card:SetClampedToScreen(true)
-	-- (Escape closes it, as every window; alone in the middle of the screen it can be dragged aside)
-	if UISpecialFrames then table.insert(UISpecialFrames, "WandererBestiaryCard") end
-	card:SetMovable(true)
-	card:RegisterForDrag("LeftButton")
-	card:SetScript("OnDragStart", function(self) if not (owner and owner:IsShown()) then self:StartMoving() end end)
-	card:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 	local margin = Skin.Margin() + 8
-	-- (the game look: the game's frame as the windows', the creature's name in its title bar, the cross there)
-	if GameLook() and Skin.GameFrame then Skin.GameFrame(card) end
-	Skin.CloseButton(card, function() ns.HideCard() end)
-	local _, title = Skin.Header(card, L.TITLE, "")
-	card.title = title
-	title:SetPoint("RIGHT", card, "RIGHT", -margin - 18, 0)
-	title:SetWordWrap(true)
-	card.rank = Skin.Chip(card)
-	card.levels = Skin.Text(card, "GameTooltipText", "soft")
-	-- (in the game's frame the title is in its bar, unseen here: its rank and levels just under the bar)
-	if card.gameArt then
-		card.rank:SetPoint("TOPLEFT", card, "TOPLEFT", margin, -8)
-		card.levels:SetPoint("TOPLEFT", card, "TOPLEFT", margin, -28)
-	else
-		card.rank:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-		card.levels:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -26)
-	end
-	local model = MakeModel(card)
-	model:SetPoint("TOPLEFT", card.levels, "BOTTOMLEFT", 0, -10)
-	model:SetPoint("RIGHT", card, "RIGHT", -margin, 0)
-	card.model, card.unknown = model.model, model.unknown
-	card.modelHolder = model
-	-- The way there, at the foot.
-	card.go = Skin.Button(card, L.GO_THERE, function()
-		local creature = shown and ns.Creature(shown)
-		local map, x, py = ns.PlaceOnMap(creature)
-		if map and x then GoTo(map, x, py, creature.name) end
-	end, "main")
-	card.go:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", margin, margin)
-	Skin.Tooltip(card.go, function() return PlaceTip() end)
-	-- Its habitat drawn on Wanderer Maps' atlas, point by point.
-	card.atlas = Skin.SmallButton(card, L.ON_ATLAS, function()
-		local maps = _G.WandererMaps
-		local creature = shown and ns.Creature(shown)
-		if not (creature and type(maps) == "table" and maps.ShowHabitat) then return end
-		maps.ShowHabitat(shown, creature.name, ns.Habitat(shown))
-	end, L.ON_ATLAS_DESC)
-	card.atlas:SetPoint("LEFT", card.go, "RIGHT", 8, 0)
-	-- What it says, scrolled by the wheel.
-	scroll = CreateFrame("ScrollFrame", nil, card)
-	-- (under the model, your log with it in one line: kills, deaths)
-	card.strip = Skin.Text(card, "GameTooltipTextSmall", "soft")
-	card.strip:SetPoint("TOP", model, "BOTTOM", 0, -6)
-	scroll:SetPoint("TOPLEFT", model, "BOTTOMLEFT", 0, -24)
-	scroll:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -margin, margin + 34)
-	content = CreateFrame("Frame", nil, scroll)
-	content:SetSize(WIDTH - margin * 2, 1)
-	scroll:SetScrollChild(content)
-	bar = Skin.ScrollBar(card, function(offset)
-		scroll:SetVerticalScroll(offset)
-		bar:Set(content:GetHeight(), scroll:GetHeight(), offset)
-	end)
-	bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", Skin.SCROLL_WIDTH, 0)
-	bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", Skin.SCROLL_WIDTH, 0)
-	scroll:EnableMouseWheel(true)
-	scroll:SetScript("OnMouseWheel", function(self, delta)
-		local most = math.max(0, content:GetHeight() - self:GetHeight())
-		self:SetVerticalScroll(math.max(0, math.min(most, self:GetVerticalScroll() - delta * 40)))
-		bar:Set(content:GetHeight(), self:GetHeight(), self:GetVerticalScroll())
-	end)
+	card = Skin.Window({ name = "WandererBestiaryCard", kind = "sheet", kicker = L.TITLE, title = "", sounds = false, gap = GAP,
+		key = "bestiaryCard", still = "height", width = WIDTH, height = ALONE_HEIGHT, minWidth = 340, maxWidth = 620,
+		pad = {},
+		onClose = function() ns.HideCard() end,
+		-- Where it stands: on the right of the window that asked when the screen has room, else on the left of it (and
+		-- of the window it is itself beside: a sheet beside its window), never over them nor moving them; room on neither
+		-- side: in the middle of the screen (Wanderer's own way, the same for every sheet of the family). As tall as that
+		-- window when it is tall, else its own height from its top.
+		Place = function(self)
+			self:ClearAllPoints()
+			if not (owner and owner:IsShown()) then
+				if self:GetParent() ~= UIParent then self:SetParent(UIParent) end
+				self:SetFrameStrata("MEDIUM")
+				self:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+				self:SetHeight(ALONE_HEIGHT)
+				self.side = "center"
+			else
+				if self:GetParent() ~= owner then
+					self:SetParent(owner)
+					self:SetFrameLevel(owner:GetFrameLevel() + 10)
+				end
+				-- (the window it stands beside, when that one is further left: the card goes left of both)
+				local holder = owner:GetParent()
+				if not (holder and holder ~= UIParent and holder.GetLeft and (holder:GetLeft() or math.huge) < (owner:GetLeft() or 0)) then holder = nil end
+				local tall = (owner:GetHeight() or 0) >= ALONE_HEIGHT - 40
+				self.side = Skin.Beside(self, owner, self:GetWidth(), GAP, not tall and ALONE_HEIGHT or nil, { still = true, holder = holder })
+				if self.side == "center" then
+					self:ClearAllPoints()
+					self:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+					self:SetHeight(ALONE_HEIGHT)
+				end
+			end
+			if self.grip then self.grip:Corner(self:Corner()) end
+		end,
+		Layout = function(self, width, height)
+			if not content then return end
+			cardWide = width
+			content:SetWidth(width - self.margin * 2)
+			self.modelHolder:SetHeight(math.max(MODEL_LEAST, math.min(MODEL_MOST, math.floor(height * MODEL_SHARE + 0.5))))
+			-- (the words wrap again for a new width)
+			if width ~= drawnWide then
+				drawnWide = width
+				Draw()
+			else
+				bar:Set(content:GetHeight(), scroll:GetHeight(), scroll:GetVerticalScroll())
+			end
+		end,
+		Build = function(self)
+			card = self
+			-- (Escape closes it, as every window; alone in the middle of the screen it can be dragged aside)
+			if UISpecialFrames then table.insert(UISpecialFrames, "WandererBestiaryCard") end
+			self:SetMovable(true)
+			self:RegisterForDrag("LeftButton")
+			self:SetScript("OnDragStart", function(frame) if not (owner and owner:IsShown()) then frame:StartMoving() end end)
+			self:SetScript("OnDragStop", function(frame) frame:StopMovingOrSizing() end)
+			-- (the creature's name in the title: the cross's room kept)
+			local title = self.title
+			title:SetPoint("RIGHT", self, "RIGHT", -margin - 18, 0)
+			title:SetWordWrap(true)
+			self.rank = Skin.Chip(self)
+			self.levels = Skin.Text(self, "GameTooltipText", "soft")
+			-- (in the game's frame the title is in its bar, unseen here: its rank and levels just under the bar)
+			if self.gameArt then
+				self.rank:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -8)
+				self.levels:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -28)
+			else
+				self.rank:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+				self.levels:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -26)
+			end
+			local model = MakeModel(self)
+			model:SetPoint("TOPLEFT", self.levels, "BOTTOMLEFT", 0, -10)
+			model:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
+			self.model, self.unknown = model.model, model.unknown
+			self.modelHolder = model
+			-- The way there, at the foot.
+			self.go = Skin.Button(self, L.GO_THERE, function()
+				local creature = shown and ns.Creature(shown)
+				local map, x, py = ns.PlaceOnMap(creature)
+				if map and x then GoTo(map, x, py, creature.name) end
+			end, "main")
+			self.go:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", margin, margin)
+			Skin.Tooltip(self.go, function() return PlaceTip() end)
+			-- Its habitat drawn on Wanderer Maps' atlas, point by point.
+			self.atlas = Skin.SmallButton(self, L.ON_ATLAS, function()
+				local maps = _G.WandererMaps
+				local creature = shown and ns.Creature(shown)
+				if not (creature and type(maps) == "table" and maps.ShowHabitat) then return end
+				maps.ShowHabitat(shown, creature.name, ns.Habitat(shown))
+			end, L.ON_ATLAS_DESC)
+			self.atlas:SetPoint("LEFT", self.go, "RIGHT", 8, 0)
+			-- What it says, scrolled by the wheel.
+			scroll = CreateFrame("ScrollFrame", nil, self)
+			-- (under the model, your log with it in one line: kills, deaths)
+			self.strip = Skin.Text(self, "GameTooltipTextSmall", "soft")
+			self.strip:SetPoint("TOP", model, "BOTTOM", 0, -6)
+			scroll:SetPoint("TOPLEFT", model, "BOTTOMLEFT", 0, -24)
+			scroll:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin + 34)
+			content = CreateFrame("Frame", nil, scroll)
+			content:SetSize(WIDTH - margin * 2, 1)
+			scroll:SetScrollChild(content)
+			bar = Skin.ScrollBar(self, function(offset)
+				scroll:SetVerticalScroll(offset)
+				bar:Set(content:GetHeight(), scroll:GetHeight(), offset)
+			end)
+			bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", Skin.SCROLL_WIDTH, 0)
+			bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", Skin.SCROLL_WIDTH, 0)
+			scroll:EnableMouseWheel(true)
+			scroll:SetScript("OnMouseWheel", function(view, delta)
+				local most = math.max(0, content:GetHeight() - view:GetHeight())
+				view:SetVerticalScroll(math.max(0, math.min(most, view:GetVerticalScroll() - delta * 40)))
+				bar:Set(content:GetHeight(), view:GetHeight(), view:GetVerticalScroll())
+			end)
+		end })
 	card:Hide()
-	Skin.Get(card):Layout()
-end
-
--- Where it stands: on the right of the window that asked when the screen has room, else on the left of it (and
--- of the window it is itself beside: a sheet beside its window), never over them nor moving them; room on neither
--- side: in the middle of the screen (Wanderer's own way, the same for every sheet of the family). As tall as that
--- window when it is tall, else its own height from its top.
-local function Put()
-	card:ClearAllPoints()
-	if not (owner and owner:IsShown()) then
-		if card:GetParent() ~= UIParent then card:SetParent(UIParent) end
-		card:SetFrameStrata("MEDIUM")
-		card:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
-		card:SetHeight(ALONE_HEIGHT)
-		return
-	end
-	if card:GetParent() ~= owner then
-		card:SetParent(owner)
-		card:SetFrameLevel(owner:GetFrameLevel() + 10)
-	end
-	-- (the window it stands beside, when that one is further left: the card goes left of both)
-	local holder = owner:GetParent()
-	if not (holder and holder ~= UIParent and holder.GetLeft and (holder:GetLeft() or math.huge) < (owner:GetLeft() or 0)) then holder = nil end
-	local tall = (owner:GetHeight() or 0) >= ALONE_HEIGHT - 40
-	local side = Skin.Beside(card, owner, WIDTH, GAP, not tall and ALONE_HEIGHT or nil, { still = true, holder = holder })
-	if side == "center" then
-		card:ClearAllPoints()
-		card:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
-		card:SetHeight(ALONE_HEIGHT)
-	end
 end
 
 -- A creature's card (its id), beside a window (nil: alone). False when the bestiary does not know it.
@@ -504,7 +519,7 @@ function ns.ShowCard(id, beside)
 	if Skin.PadWindow then Skin.PadWindow(card, { takes = beside == nil }) end
 	local changed = shown ~= id
 	shown = id
-	Put()
+	card:Place()
 	card:Show()
 	if changed then scroll:SetVerticalScroll(0) end
 	Draw()

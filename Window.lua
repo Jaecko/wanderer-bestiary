@@ -12,6 +12,8 @@ local Skin = W and W.Skin
 local Clean = U and U.Clean
 
 local WIDTH, ROWS = 520, 11
+-- (larger words make the words of a column longer: its room grows as they do)
+local function Wider(width) return math.floor(width * Skin.LineHeight(Skin.FontFor("GameTooltipText")) / Skin.LineHeight("GameTooltipText")) end
 -- (the game look: the summary's line from the window's top, its kills left of the "?" and the cog)
 local GAME_LINE, GAME_STATS_RIGHT = 8, 52
 -- The room the tabs take over their divider: the game's are taller (their art about 37).
@@ -264,103 +266,103 @@ local function Draw()
 end
 
 local function Create()
-	window = Skin.CreateWindow("WandererBestiaryWindow", "MEDIUM")
-	Skin.Sounds(window, Skin.SOUNDS.open, Skin.SOUNDS.close)
-	Skin.Dress(window, { "CENTER", UIParent, "CENTER", -180, 40 }, "bestiaryPos")
-	local _, title, margin = Skin.Header(window, "Wanderer", L.TITLE, { settings = "ext:bestiary" })
-	-- How much of the world you discovered: its words, a golden line; your kills on the right.
-	window.summary = Skin.Text(window, "GameTooltipTextSmall", "soft")
-	-- (the game look: the heading in the game's bar; this line on the top one, level with the "?" and the cog)
+	local margin = Skin.Margin() + 8
 	local game = Skin.GameWindows and Skin.GameWindows()
-	if game then
-		window.summary:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -GAME_LINE)
-	else
-		window.summary:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-	end
-	window.stats = Skin.Text(window, "GameTooltipTextSmall", "soft")
-	window.stats:SetPoint("BOTTOMRIGHT", window.summary, "BOTTOMRIGHT", 0, 0)
-	window.stats:SetPoint("RIGHT", window, "RIGHT", game and -GAME_STATS_RIGHT or -margin, 0)
-	window.stats:SetJustifyH("RIGHT")
-	window.progress = Skin.ProgressLine(window, 2)
-	window.progress:SetPoint("TOPLEFT", window.summary, "BOTTOMLEFT", 0, -5)
-	window.progress:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
-	-- The pages.
-	local rule = Skin.Rule(window)
-	-- (the game look: the game's own divider under its tabs)
-	if game then Skin.GameAtlas(rule, "Options_HorizontalDivider") end
-	rule:SetPoint("TOPLEFT", window.progress, "BOTTOMLEFT", 0, -TabsRoom())
-	rule:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
-	tabs = Skin.Tabs(window, { { "here", L.TAB_HERE }, { "all", L.TAB_ALL }, { "records", L.TAB_RECORDS } }, function(key)
-		page = key
-		list.offset = 0
-		Draw()
-	end)
-	tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
-	tabs:Select(page)
-	-- A search, a kind.
-	search = Skin.CreateInput(window, nil, 40, { hint = L.SEARCH_HINT, onChange = function(input)
-		-- (the words written: the kit's second value only says whether they were typed)
-		query = input:GetText() or ""
-		list.offset = 0
-		Draw()
-	end })
-	search:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -10)
-	search:SetWidth(240)
-	kindBox = Skin.Dropdown(window, function()
-		local choices = { { id = 0, label = L.KIND_ANY } }
-		for kind = 1, 10 do
-			if rawget(ns.LOCALES.enUS, "KIND_" .. kind) then choices[#choices + 1] = { id = kind, label = L["KIND_" .. kind] } end
-		end
-		return choices
-	end, function() return kindChosen end, function(id)
-		kindChosen = id
-		list.offset = 0
-		Draw()
-	end, L.KIND_ANY, 140, 200)
-	kindBox:SetPoint("LEFT", search, "RIGHT", 10, 0)
-	list = Skin.Table(window, {
-		width = WIDTH - margin * 2, rows = ROWS, nameTitle = L.COL_CREATURE, nameSort = "name",
-		columns = { { key = "level", title = L.COL_LEVEL, width = 56, sort = "level" }, { key = "kills", title = L.COL_KILLS, width = 150, sort = "kills" } },
-		onSort = function(sort)
-			if page == "records" then return end
-			if sortBy == sort then descending = not descending else sortBy, descending = sort, sort == "kills" end
-			list:SetSort(sortBy, not descending)
-			Draw()
-		end,
-		onClick = function(entry)
-			if entry.run then return entry.run() end
-			if not entry.id then return end
-			if ns.CardShown() == entry.id and ns.CardOwner() == window then ns.HideCard() else ns.ShowCard(entry.id, window) end
-			Draw()
-		end,
-		onDraw = Draw,
-	})
-	list:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -30)
-	-- This zone's completion, between the search and the list.
-	window.zone = Skin.Text(window, "GameTooltipTextSmall", "soft")
-	window.zone:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -8)
-	window.zoneLine = Skin.ProgressLine(window, 2)
-	window.zoneLine:SetPoint("TOPLEFT", window.zone, "BOTTOMLEFT", 0, -3)
-	window.zoneLine:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
-	list:SetSort(sortBy, true)
-	local help = Skin.Help(window, L.HELP_TIP, "HEADING")
-	-- (a controller: its own keys, not the mouse's)
-	if help then
-		help:HookScript("OnEnter", function(self)
-			if U.UsingPad and U.UsingPad() then Skin.ShowTip(self, L.HELP_TIP_PAD, "ANCHOR_BOTTOM") end
-		end)
-	end
 	-- (above the summary: the heading's room, or only the top line's in the game look)
 	local head = game and GAME_LINE or margin + 36
-	window:SetSize(WIDTH, margin + head + 20 + TabsRoom() + 20 + 10 + 24 + 10 + list:GetHeight() + 8)
-	window:HookScript("OnShow", function(self)
-		self:SetScale(Skin.FitScale(self))
-		Draw()
-	end)
-	window:HookScript("OnHide", function()
-		if ns.CardOwner() == window then ns.HideCard() end
-	end)
-	Skin.Get(window):Layout()
+	local tableHeight = 18 + ROWS * Skin.ROW.normal
+	-- (what the window holds besides its list: the list takes all the rest)
+	local chrome = margin + head + 20 + TabsRoom() + 20 + 10 + 24 + 10 + 8
+	window = Skin.Window({ name = "WandererBestiaryWindow", title = L.TITLE, settings = "ext:bestiary", help = L.HELP_TIP, helpPad = L.HELP_TIP_PAD,
+		point = { "CENTER", UIParent, "CENTER", -180, 40 }, save = "bestiaryPos",
+		key = "bestiary", width = WIDTH, height = chrome + tableHeight, minWidth = Wider(500), minHeight = chrome + 18 + 5 * Skin.ROW.normal,
+		maxWidth = 760, maxHeight = chrome + 18 + 30 * Skin.ROW.normal,
+		Layout = function(self, width, height)
+			if not list then return end
+			list:Resize(width - self.margin * 2, height - chrome)
+		end,
+		Build = function(self)
+			window = self
+			local title = self.title
+		-- How much of the world you discovered: its words, a golden line; your kills on the right.
+		window.summary = Skin.Text(window, "GameTooltipTextSmall", "soft")
+		-- (the game look: the heading in the game's bar; this line on the top one, level with the "?" and the cog)
+		if game then
+			window.summary:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -GAME_LINE)
+		else
+			window.summary:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+		end
+		window.stats = Skin.Text(window, "GameTooltipTextSmall", "soft")
+		window.stats:SetPoint("BOTTOMRIGHT", window.summary, "BOTTOMRIGHT", 0, 0)
+		window.stats:SetPoint("RIGHT", window, "RIGHT", game and -GAME_STATS_RIGHT or -margin, 0)
+		window.stats:SetJustifyH("RIGHT")
+		window.progress = Skin.ProgressLine(window, 2)
+		window.progress:SetPoint("TOPLEFT", window.summary, "BOTTOMLEFT", 0, -5)
+		window.progress:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
+		-- The pages.
+		local rule = Skin.Rule(window)
+		-- (the game look: the game's own divider under its tabs)
+		if game then Skin.GameAtlas(rule, "Options_HorizontalDivider") end
+		rule:SetPoint("TOPLEFT", window.progress, "BOTTOMLEFT", 0, -TabsRoom())
+		rule:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
+		tabs = Skin.Tabs(window, { { "here", L.TAB_HERE }, { "all", L.TAB_ALL }, { "records", L.TAB_RECORDS } }, function(key)
+			page = key
+			list.offset = 0
+			Draw()
+		end)
+		tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
+		tabs:Select(page)
+		-- A search, a kind.
+		search = Skin.CreateInput(window, nil, 40, { hint = L.SEARCH_HINT, onChange = function(input)
+			-- (the words written: the kit's second value only says whether they were typed)
+			query = input:GetText() or ""
+			list.offset = 0
+			Draw()
+		end })
+		search:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -10)
+		search:SetWidth(240)
+		kindBox = Skin.Dropdown(window, function()
+			local choices = { { id = 0, label = L.KIND_ANY } }
+			for kind = 1, 10 do
+				if rawget(ns.LOCALES.enUS, "KIND_" .. kind) then choices[#choices + 1] = { id = kind, label = L["KIND_" .. kind] } end
+			end
+			return choices
+		end, function() return kindChosen end, function(id)
+			kindChosen = id
+			list.offset = 0
+			Draw()
+		end, L.KIND_ANY, 140, 200)
+		kindBox:SetPoint("LEFT", search, "RIGHT", 10, 0)
+		list = Skin.Table(window, {
+			width = WIDTH - margin * 2, rows = ROWS, most = 40, nameLeast = Wider(200), nameTitle = L.COL_CREATURE, nameSort = "name",
+			columns = { { key = "level", title = L.COL_LEVEL, width = 56, sort = "level", drop = 2 }, { key = "kills", title = L.COL_KILLS, width = Wider(150), sort = "kills", drop = 1, grow = 1 } },
+			onSort = function(sort)
+				if page == "records" then return end
+				if sortBy == sort then descending = not descending else sortBy, descending = sort, sort == "kills" end
+				list:SetSort(sortBy, not descending)
+				Draw()
+			end,
+			onClick = function(entry)
+				if entry.run then return entry.run() end
+				if not entry.id then return end
+				if ns.CardShown() == entry.id and ns.CardOwner() == window then ns.HideCard() else ns.ShowCard(entry.id, window) end
+				Draw()
+			end,
+			onDraw = Draw,
+		})
+		list:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -30)
+		-- This zone's completion, between the search and the list.
+		window.zone = Skin.Text(window, "GameTooltipTextSmall", "soft")
+		window.zone:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -8)
+		window.zoneLine = Skin.ProgressLine(window, 2)
+		window.zoneLine:SetPoint("TOPLEFT", window.zone, "BOTTOMLEFT", 0, -3)
+		window.zoneLine:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
+		list:SetSort(sortBy, true)
+			self:HookScript("OnShow", function() Draw() end)
+			self:HookScript("OnHide", function()
+				if ns.CardOwner() == self then ns.HideCard() end
+			end)
+		end })
 end
 
 function ns.Toggle()
@@ -379,6 +381,13 @@ function ns.Open(id)
 	Draw()
 end
 ns.Window = function() return window end -- (tests)
+function ns.ShowPage(key) -- (tests, the layout scenes)
+	if not window then return end
+	page = key
+	list.offset = 0
+	tabs:Select(key)
+	Draw()
+end
 
 -- A first kill of an elite, a rare or a boss: a notice (a click opens its card).
 function ns.NewEntry(id)
@@ -452,7 +461,7 @@ function WandererBestiary_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 21 (UnitNote, Skin.Beside's opts, the pad marks): an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 27 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 31 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "bestiary",
 		addon = ADDON,
