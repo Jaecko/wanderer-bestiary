@@ -1,8 +1,8 @@
-# Wanderer Bestiary 1.0.9
+# Wanderer Bestiary 1.0.11
 
-### Changed
-- Tooltips go through Wanderer: the game's details of items and spells, Wanderer's words after them (needs Wanderer 1.4.163).
+### New
+- With Wanderer Maps, the rares of a zone can be shown on its atlas (an option of Maps); those you never met stay a surprise when you chose so.
 
-### Fixed
-- Needs Wanderer 1.4.171: an older Wanderer is told instead of a card that does not refresh under the mouse.
-- After a wheel turn or a redraw under a still mouse, the line under it shows its own tip and highlight, no longer the previous one's (needs Wanderer 1.4.165).
+### New
+- Its windows are resized by their corner (double click: the first size back), each character keeping its own. Their content follows: lists gain rows, columns take the room or give it, texts wrap.
+- Needs Wanderer 1.4.186: an older one is said.
