@@ -25,7 +25,6 @@ local GAP = 4
 local ALONE_HEIGHT = 600
 local ITEM_SIZE = 28
 local ZOOM_LEAST, ZOOM_MOST = 0.6, 2.2
-local TURN_STEP = 0.35 -- a step of the cross, turning the model
 
 local card, scroll, content, bar, owner
 local cardWide, drawnWide = 380, nil -- (its width now, the width the words were last drawn for)
@@ -220,9 +219,8 @@ local function Draw()
 	if met and card.model.SetDisplayInfo and card.model.shownId ~= shown then
 		card.model.shownId = shown
 		pcall(card.model.SetDisplayInfo, card.model, creature.models[1])
-		card.model.turn, card.model.zoom = 0.6, 1
-		pcall(card.model.SetRotation, card.model, card.model.turn)
-		if card.model.SetCamDistanceScale then pcall(card.model.SetCamDistanceScale, card.model, card.model.zoom) end
+		card.model.facing, card.model.zoom = 0.6, 1
+		card.model:Frame()
 	end
 	local strip = {}
 	if db.kills[shown] then strip[#strip + 1] = L.STRIP_KILLS:format(Skin.Colorize(db.kills[shown], "gold")) end
@@ -348,40 +346,10 @@ local function MakeModel(parent)
 	holder.ground:SetColorTexture(0.05, 0.06, 0.09, 0.85)
 	-- (the game look: a quiet grey edge, as the game's own model frames, no golden one)
 	Skin.Edges(holder, Skin.RGB(GameLook() and "muted" or "gold", 0.35))
-	local ok, model = pcall(CreateFrame, "PlayerModel", nil, holder)
-	if not ok then model = CreateFrame("Frame", nil, holder) end
+	local model = Skin.Model3D(holder, { rotate = true, facing = 0.6, turnStep = 0.35, zoomLeast = ZOOM_LEAST, zoomMost = ZOOM_MOST, zoomStep = 0.15,
+		tip = L.MODEL_TIP, tipPad = L.MODEL_TIP_PAD })
 	model:SetPoint("TOPLEFT", 1, -1)
 	model:SetPoint("BOTTOMRIGHT", -1, 1)
-	model:EnableMouse(true)
-	model:EnableMouseWheel(true)
-	model.turn, model.zoom = 0.6, 1
-	-- Dragged: turned; the wheel: closer or further.
-	model:SetScript("OnMouseDown", function(self) self.from = GetCursorPosition() end)
-	model:SetScript("OnMouseUp", function(self) self.from = nil end)
-	-- (closed while dragged, Escape with the button held: it no longer follows the mouse when it comes back)
-	model:SetScript("OnHide", function(self) self.from = nil end)
-	model:SetScript("OnUpdate", function(self)
-		if not self.from then return end
-		local at = GetCursorPosition()
-		self.turn = self.turn + (at - self.from) / 80
-		self.from = at
-		if self.SetRotation then pcall(self.SetRotation, self, self.turn) end
-	end)
-	model:SetScript("OnMouseWheel", function(self, delta)
-		self.zoom = math.max(ZOOM_LEAST, math.min(ZOOM_MOST, self.zoom - delta * 0.15))
-		if self.SetCamDistanceScale then pcall(self.SetCamDistanceScale, self, self.zoom) end
-	end)
-	-- A controller: the cross's left and right turn it (held: again and again), the right stick brings it closer.
-	model.padAdjust = function(self, delta)
-		self.turn = self.turn + delta * TURN_STEP
-		if self.SetRotation then pcall(self.SetRotation, self, self.turn) end
-	end
-	model.padWheel = true
-	model.padTip = true -- (not a button: reached all the same)
-	Skin.Tooltip(model, function()
-		if not (U.UsingPad and U.UsingPad()) then return L.MODEL_TIP end
-		return Skin.PadKeys and Skin.PadKeys({ { "PADDLEFT PADDRIGHT", "TURN" }, { "PADRSTICKAXIS", "ZOOM" } }) or L.MODEL_TIP_PAD
-	end)
 	holder.model = model
 	-- Never met: a question mark in its place.
 	holder.unknown = Skin.Text(holder, "GameFontNormalHuge", "muted")
