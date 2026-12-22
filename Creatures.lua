@@ -12,6 +12,9 @@ local EMPTY = {}
 
 local Read = U and U.ReadSource
 
+-- (its settings, whether it is on, "it is off" said: the family's own; nothing of it with a Wanderer too old, Init stops there)
+ns.kit = W and W.ExtensionKit and W.ExtensionKit("bestiary", ns.L) or {}
+
 local rows, names, list
 local function Load()
 	if rows then return end
@@ -26,6 +29,7 @@ end
 
 -- What the rank of a creature is called (its chip), and the ranks worth a chip.
 ns.RANKS = { [1] = "RANK_ELITE", [2] = "RANK_RARE_ELITE", [3] = "RANK_BOSS", [4] = "RANK_RARE" }
+ns.RANK_TONES = { [1] = "gold", [2] = "blue", [3] = "red", [4] = "blue" }
 
 -- A creature: { id, name, low, high (levels), rank, kind, family, health, mana, hitLow, hitHigh, swing (seconds),
 -- armor, models, zones, place, side, spells, goldLow, goldHigh, skinned, pickpocket, loot }; nil when unknown.
@@ -92,6 +96,9 @@ function ns.Levels(creature)
 	return creature.low .. "-" .. creature.high
 end
 
+-- How many times: "once", "1,234 times".
+function ns.Times(count) return count == 1 and ns.L.TIMES_ONE or ns.L.TIMES:format(U.Thousands(count)) end
+
 -- What kind of creature it is, in your language: the game's word for its family (a wolf, a spider) when it has
 -- one, else ours for its kind (a beast, an undead).
 function ns.KindName(creature)
@@ -119,10 +126,10 @@ end
 function ns.PlaceOnMap(creature, zone)
 	local place = creature and creature.place
 	if not (place and place[3]) then return nil end
-	if zone and zone ~= place[3] then return U.MapOfArea and U.MapOfArea(zone), nil, nil end
-	local map = U.MapOfArea and U.MapOfArea(place[3])
+	if zone and zone ~= place[3] then return U.MapOfArea(zone), nil, nil end
+	local map = U.MapOfArea(place[3])
 	if not map then return nil end
-	if place[4] and U.WorldToMap then
+	if place[4] then
 		local _, x, y = U.WorldToMap(place[6], place[4], place[5], map)
 		if x then return map, x, y end
 	end
@@ -142,8 +149,8 @@ function ns.Habitat(id)
 		local zone = part[1]
 		if zone and zone < 0 then
 			-- (a map Forever redrew: the points in the world, turned into its map by the game)
-			local map = U.MapOfArea and U.MapOfArea(-zone)
-			if map and U.WorldToMap then
+			local map = U.MapOfArea(-zone)
+			if map then
 				local points = {}
 				for at = 3, #part - 1, 2 do
 					local _, x, y = U.WorldToMap(part[2], part[at], part[at + 1], map)
@@ -152,7 +159,7 @@ function ns.Habitat(id)
 				if points[1] then out[#out + 1] = { map = map, area = -zone, points = points } end
 			end
 		elseif zone then
-			local map = U.MapOfArea and U.MapOfArea(zone)
+			local map = U.MapOfArea(zone)
 			if map then
 				local points = {}
 				for at = 2, #part - 1, 2 do points[#points + 1] = { part[at] / 100, part[at + 1] / 100 } end
@@ -184,15 +191,8 @@ end
 function ns.Spells(creature)
 	local out = {}
 	for _, id in ipairs(creature and creature.spells or EMPTY) do
-		local name, icon
-		if C_Spell and C_Spell.GetSpellInfo then
-			local info = U.Safe(C_Spell.GetSpellInfo, id)
-			if type(info) == "table" then name, icon = U.Clean(info.name), U.Clean(info.iconID) end
-		elseif GetSpellInfo then
-			name, _, icon = U.Safe(GetSpellInfo, id)
-			name, icon = U.Clean(name), U.Clean(icon)
-		end
-		if name and name ~= "" then out[#out + 1] = { id = id, name = name, icon = icon } end
+		local name = U.SpellName(id)
+		if name and name ~= "" then out[#out + 1] = { id = id, name = name, icon = U.SpellIcon(id) } end
 	end
 	return out
 end

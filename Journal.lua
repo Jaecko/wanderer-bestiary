@@ -10,8 +10,7 @@ local W = Wanderer
 local U = W and W.Util
 local Safe, Clean = U.Safe, U.Clean
 
-local COUNTED_MOST = 400 -- corpses remembered (a kill counted once), forgotten past that
-local LOOT_MOST = 60 -- items kept for each creature (full: the one seen the longest ago makes room, never a rare one)
+local COUNTED_MOST = 400 -- corpses remembered (a kill counted once, its loot too), forgotten past that
 local PAIR_DEAD, PAIR_LOOT = 4, 120 -- seconds a kill read by its name and one seen by its corpse are the same
 local MILESTONES = { [25] = true, [100] = true, [500] = true, [1000] = true }
 local TOTAL_MILESTONES = { [100] = true, [500] = true, [1000] = true, [2500] = true, [5000] = true, [10000] = true }
@@ -34,16 +33,17 @@ function ns.Journal()
 		db = {}
 		_G.WandererBestiaryDB = db
 	end
-	for _, key in ipairs({ "seen", "kills", "first", "last", "deaths", "loot", "lootAt" }) do
+	for _, key in ipairs({ "seen", "kills", "first", "last", "deaths", "loot" }) do
 		if type(db[key]) ~= "table" then db[key] = {} end
 	end
 	db.total, db.died, db.streak, db.best = db.total or 0, db.died or 0, db.streak or 0, db.best or 0
+	-- (written by an older version, read by nothing)
+	db.lootAt, db.lootSeq, db.lastDeath = nil, nil, nil
 	return db
 end
 
-local function Settings() return W and W.Settings and W.Settings("bestiary") or nil end
 local function Tracking()
-	local settings = Settings()
+	local settings = ns.kit.Settings()
 	return settings and settings.enabled and settings.track
 end
 
@@ -111,6 +111,8 @@ end
 -- The same kill seen two ways (its corpse, by its id; the game's words, by its name: "X dies, you gain 120
 -- experience", a boss's encounter ended): counted once. Each way keeps the kills the other has not matched yet.
 local byCorpse, byName = {}, {} -- name -> { times }
+-- (the two ways of its name, apart: a boss gives both; two experience lines are two kills)
+local byWords = { xp = {}, encounter = {} }
 local function Take(list, name, within)
 	local times = list[name]
 	if not times then return false end
@@ -161,13 +163,17 @@ local function Named(name)
 	return list[1].id
 end
 
--- A kill seen by its name (the game's words): counted unless its corpse was already counted a moment ago.
-local function KillNamed(name)
+-- A kill seen by its name (the game's words; source: "xp" or "encounter"): counted unless the other words or its
+-- corpse already told it a moment ago.
+local function KillNamed(name, source)
 	if type(name) ~= "string" or name == "" then return end
 	local id = Named(name)
 	if not id then return end
-	if Take(byCorpse, ns.Creature(id).name, PAIR_DEAD) then return end
-	Leave(byName, ns.Creature(id).name)
+	name = ns.Creature(id).name
+	if Take(byWords[source == "xp" and "encounter" or "xp"], name, PAIR_DEAD) then return end
+	Leave(byWords[source], name)
+	if Take(byCorpse, name, PAIR_DEAD) then return end
+	Leave(byName, name)
 	Kill(id, nil)
 end
 
@@ -191,7 +197,7 @@ local function XpKill(text)
 	end
 	for _, pattern in ipairs(xpPatterns) do
 		local name = text:match(pattern)
-		if name then return KillNamed(name) end
+		if name then return KillNamed(name, "xp") end
 	end
 end
 
@@ -225,30 +231,19 @@ end
 ns.Dead = Dead -- (tests)
 
 -- Loot: what each corpse gave; a corpse looted counts as a kill when it was not counted yet.
-local lootRead = {} -- what this loot window already gave (its corpse, its slot, its item)
-local function Keep(db, id, item, amount)
-	local list = db.loot[id] or {}
-	db.loot[id] = list
-	-- (when each was last looted: a counter, not a clock, so two in a second keep their order)
-	local at = db.lootAt[id] or {}
-	db.lootAt[id] = at
-	if not list[item] then
-		-- (full: the item looted the longest ago makes room, a rare drop is not the one lost)
-		local size, oldest = 0, nil
-		for other, count in pairs(list) do
-			size = size + 1
-			if not oldest or (at[other] or 0) < (at[oldest] or 0)
-				or ((at[other] or 0) == (at[oldest] or 0) and count < list[oldest]) then oldest = other end
-		end
-		if size >= LOOT_MOST and oldest then list[oldest], at[oldest] = nil, nil end
+local lootRead, lootReadSize = {}, 0 -- corpse -> item -> how many of it already written (opened again: what is left on it is not new)
+
+-- Still alive (a pocket picked), as far as a unit you hold can tell.
+local function Alive(guid)
+	for _, unit in ipairs({ "target", "mouseover", "focus", "softenemy" }) do
+		if Clean(Safe(UnitGUID, unit)) == guid then return Clean(Safe(UnitIsDead, unit)) == false end
 	end
-	db.lootSeq = (tonumber(db.lootSeq) or 0) + 1
-	at[item] = db.lootSeq
-	list[item] = (list[item] or 0) + amount
+	return false
 end
 
 local function Looted()
 	local db = ns.Journal()
+	local shown = {} -- corpse -> item -> how many this window shows (its slots change place from one opening to the next)
 	for slot = 1, Clean(Safe(GetNumLootItems)) or 0 do
 		local link = Clean(Safe(GetLootSlotLink, slot))
 		local item = link and U.ItemID(link)
@@ -256,11 +251,28 @@ local function Looted()
 		for at = 1, #sources, 2 do
 			local guid, amount = Clean(sources[at]), Clean(sources[at + 1])
 			local id = U.NpcID(guid)
-			local key = tostring(guid) .. ":" .. slot .. ":" .. tostring(item)
-			if id and ns.Known(id) and not lootRead[key] then
-				lootRead[key] = true
-				if Count(guid) then KillCorpse(id, nil, PAIR_LOOT) end
-				if item then Keep(db, id, item, tonumber(amount) or 1) end
+			if id and ns.Known(id) then
+				shown[guid] = shown[guid] or {}
+				if item then shown[guid][item] = (shown[guid][item] or 0) + (tonumber(amount) or 1) end
+			end
+		end
+	end
+	for guid, items in pairs(shown) do
+		local id = U.NpcID(guid)
+		-- (its pockets picked, alive: another loot than its corpse's)
+		local alive = Alive(guid)
+		if not alive and Count(guid) then KillCorpse(id, nil, PAIR_LOOT) end
+		if alive then guid = guid .. ":pockets" end
+		if not lootRead[guid] then
+			if lootReadSize >= COUNTED_MOST then lootRead, lootReadSize = {}, 0 end
+			lootRead[guid], lootReadSize = {}, lootReadSize + 1
+		end
+		local read, list = lootRead[guid], U.Sub(db.loot, id)
+		for item, amount in pairs(items) do
+			local more = amount - (read[item] or 0)
+			if more > 0 then
+				read[item] = amount
+				list[item] = (list[item] or 0) + more
 			end
 		end
 	end
@@ -304,7 +316,6 @@ local function Died()
 		db.deaths[id] = (db.deaths[id] or 0) + 1
 		db.seen[id] = db.seen[id] or time()
 	end
-	db.lastDeath = { id = id, at = time() }
 	Changed()
 end
 
@@ -381,30 +392,43 @@ function ns.ImportPreview()
 	return out
 end
 
--- Written: each count raised, what it was kept to take it back.
+-- Written: each count raised (one your kills passed since the preview is left), what it was kept to take it back.
 function ns.ImportApply(preview)
 	if not (preview and preview.changes[1]) then return 0 end
 	local db = ns.Journal()
-	local undo = { at = time(), source = preview.source, kills = {}, seen = {} }
+	local undo = { at = time(), source = preview.source, kills = {}, seen = {}, to = {} }
 	local now = time()
+	local applied = 0
 	for _, change in ipairs(preview.changes) do
-		undo.kills[change.id] = db.kills[change.id] or false
-		undo.seen[change.id] = db.seen[change.id] or false
-		db.kills[change.id] = change.to
-		db.seen[change.id] = db.seen[change.id] or now
+		if (db.kills[change.id] or 0) < change.to then
+			undo.kills[change.id] = db.kills[change.id] or false
+			undo.seen[change.id] = db.seen[change.id] or false
+			undo.to[change.id] = change.to
+			db.kills[change.id] = change.to
+			db.seen[change.id] = db.seen[change.id] or now
+			applied = applied + 1
+		end
 	end
+	if applied == 0 then return 0 end
 	db.importUndo = undo
 	Changed()
-	return #preview.changes
+	return applied
 end
 
--- The last import taken back, as it was before.
+-- The last import taken back: each count as it was before, with your kills since (an import of an older version did
+-- not keep what it wrote: as it was before).
 function ns.ImportUndo()
 	local db = ns.Journal()
 	local undo = db.importUndo
 	if type(undo) ~= "table" then return false end
-	for id, was in pairs(undo.kills or {}) do db.kills[id] = was or nil end
-	for id, was in pairs(undo.seen or {}) do db.seen[id] = was or nil end
+	for id, was in pairs(undo.kills or {}) do
+		local to = undo.to and undo.to[id]
+		local count = (was or 0) + (to and math.max(0, (db.kills[id] or 0) - to) or 0)
+		db.kills[id] = count > 0 and count or nil
+	end
+	for id, was in pairs(undo.seen or {}) do
+		if was or not db.kills[id] then db.seen[id] = was or nil end
+	end
 	db.importUndo = nil
 	Changed()
 	return true
@@ -469,14 +493,12 @@ function ns.Listen(on)
 				if unit == "target" or unit == "focus" or (type(unit) == "string" and unit:find("^nameplate")) then Dead(unit) end
 			elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
 				Looted()
-			elseif event == "LOOT_CLOSED" then
-				wipe(lootRead)
 			elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
 				XpKill(unit)
 			elseif event == "ENCOUNTER_END" then
 				-- (encounterID, its name, difficulty, size, success: the id came as the first value)
 				local name, _, _, success = ...
-				if Clean(success) == 1 then KillNamed(Clean(name)) end
+				if Clean(success) == 1 then KillNamed(Clean(name), "encounter") end
 			elseif event == "PLAYER_ENTERING_WORLD" then
 				-- (once a session, a moment after: what the game counted)
 				if not imported then
@@ -491,7 +513,7 @@ function ns.Listen(on)
 		end)
 	end
 	for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UNIT_HEALTH", "UNIT_FLAGS",
-		"UNIT_THREAT_LIST_UPDATE", "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "CHAT_MSG_COMBAT_XP_GAIN", "ENCOUNTER_END",
+		"UNIT_THREAT_LIST_UPDATE", "LOOT_READY", "LOOT_OPENED", "CHAT_MSG_COMBAT_XP_GAIN", "ENCOUNTER_END",
 		"PLAYER_DEAD", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
 		if on then pcall(listener.RegisterEvent, listener, event) else pcall(listener.UnregisterEvent, listener, event) end
 	end

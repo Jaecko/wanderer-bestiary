@@ -4,39 +4,39 @@ local L = ns.L
 -- The bestiary: the creatures of the zone you are in ("Here"), or all of them, each with its portrait, its rank,
 -- its levels and how many you killed; those you never met in shadow ("???"), where they live under the mouse. A
 -- search and a kind narrow the list. A click opens the creature's card beside. "Records": your hunting log
--- counted (discovered, killed, your series, your nemesis...), a click on a creature's line opens its card.
+-- counted (discovered, killed, your series, your nemesis...) in a table of its own, a click on a creature's line opens
+-- its card.
 
 local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 local Clean = U and U.Clean
 
-local WIDTH, ROWS = 520, 11
--- (larger words make the words of a column longer: its room grows as they do)
+local WIDTH, ROWS = 520, 10
+-- A row: its name and the chip under it.
+local function RowHeight() return Skin.ROW.normal + 4 end
+-- The search and the air under it (this zone's line there on "Here"), over the list: Records has none.
+local SEARCH_ROOM = 54
+-- (larger words need a wider heading and longer lines)
 local function Wider(width) return math.floor(width * Skin.LineHeight(Skin.FontFor("GameTooltipText")) / Skin.LineHeight("GameTooltipText")) end
 -- (the game look: the summary's line from the window's top, its kills left of the "?" and the cog)
 local GAME_LINE, GAME_STATS_RIGHT = 8, 52
 -- The room the tabs take over their divider: the game's are taller (their art about 37).
-local function TabsRoom() return (Skin.GameWindows and Skin.GameWindows()) and 42 or 30 end
+local function TabsRoom() return Skin.GameWindows() and 42 or 30 end
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- (a first kill's notice: the hunter's mark, a skull for a boss; never the question mark of a creature not met)
 local PREY_ICON, BOSS_ICON = "Interface\\Icons\\Ability_Hunter_SniperShot", "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
 
-local window, list, tabs, search, kindBox
+local window, list, recordList, tabs, search, kindBox
 local page = "here"
 local query, kindChosen = "", 0
 local sortBy, descending = "level", false
 local entries = {}
 
-local function Settings() return W and W.Settings and W.Settings("bestiary") or nil end
-local function On()
-	local settings = Settings()
-	return settings and settings.enabled
-end
--- (said as every addon of the family says it)
-local function SayOff() W.Print(L.EXT_TURNED_OFF:format(L.ADDON)) end
+local Settings, On, SayOff = ns.kit.Settings, ns.kit.On, ns.kit.SayOff
 
--- The zone you are in: its map, its name (plain), to find the creatures living there.
+-- The zone you are in: its map, its name (plain), to find the creatures living there. A dungeon has no map of its own:
+-- its name alone.
 local function Here()
 	local map = C_Map and U.Clean(U.Safe(C_Map.GetBestMapForUnit, "player"))
 	local zone = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
@@ -47,7 +47,10 @@ local function Here()
 		if type(parent) ~= "table" then break end
 		map, info = U.Clean(info.parentMapID), parent
 	end
-	return map, type(info) == "table" and U.PlainName(U.Clean(info.name)) or nil
+	local name = type(info) == "table" and U.PlainName(U.Clean(info.name)) or nil
+	local real = U.PlainName(Clean(U.Safe(GetRealZoneText)))
+	if Clean(U.Safe(IsInInstance)) then return nil, real end
+	return map, name or real
 end
 
 -- "Keep the surprise": a boss, a rare or an elite you never met tells neither its level nor where it lives.
@@ -58,7 +61,7 @@ end
 
 local function LivesHere(creature, map, name)
 	for _, area in ipairs(creature.zones) do
-		if (name and ns.PlainArea(area) == name) or (map and U.MapOfArea and U.MapOfArea(area) == map) then return true end
+		if (name and ns.PlainArea(area) == name) or (map and U.MapOfArea(area) == map) then return true end
 	end
 	return false
 end
@@ -71,8 +74,8 @@ local function Gather()
 	wipe(entries)
 	local db = ns.Journal()
 	local map, name = Here()
-	zoneCount.met, zoneCount.killed, zoneCount.of, zoneCount.name = 0, 0, 0, name
-	local folded = U.Fold and U.Fold(query) or query:lower()
+	zoneCount.met, zoneCount.killed, zoneCount.of = 0, 0, 0
+	local folded = U.Fold(query)
 	for _, creature in ipairs(ns.All()) do
 		local met = db.seen[creature.id] ~= nil or db.kills[creature.id] ~= nil
 		local here = page == "here" and LivesHere(creature, map, name)
@@ -83,7 +86,7 @@ local function Gather()
 		end
 		local wanted = (page == "all" or here)
 			and (kindChosen == 0 or creature.kind == kindChosen)
-			and (folded == "" or (met and (U.Fold and U.Fold(creature.name) or creature.name:lower()):find(folded, 1, true)))
+			and (folded == "" or (met and U.Matches(creature.name, folded, true)))
 		if wanted then entries[#entries + 1] = { creature = creature, met = met, kills = db.kills[creature.id] or 0 } end
 	end
 	table.sort(entries, function(a, b)
@@ -97,27 +100,31 @@ local function Gather()
 	end)
 end
 
--- Your records, as rows: { name, value, id (a creature's card) } under their headings.
+-- Your records, as rows under their headings: { name, value }; one about a creature or a zone has its name in the row
+-- and says what it holds in the chip under it: { name, chip, value, id (a creature's card) }.
 local function RecordRows()
 	local records = ns.Records()
 	local out = {}
-	local function Creature(id) local creature = ns.Creature(id) return creature and creature.name or "?" end
-	local function Add(name, value, id) out[#out + 1] = { name = name, value = value, id = id } end
+	local function Add(name, value) out[#out + 1] = { name = name, value = value } end
+	local function AddCreature(chip, id, value)
+		local creature = ns.Creature(id)
+		out[#out + 1] = { name = creature and creature.name or "?", chip = chip, value = value, id = id }
+	end
 	out[#out + 1] = { header = L.REC_HUNT }
-	Add(L.REC_DISCOVERED, L.REC_OF:format(records.discovered, ns.Total()))
-	Add(L.REC_KILLED_KINDS, L.REC_OF:format(records.killed, ns.Total()))
-	Add(L.REC_TOTAL, tostring(records.total))
-	Add(L.REC_DIED, tostring(records.died))
-	Add(L.REC_STREAK, tostring(records.streak))
-	Add(L.REC_BEST, tostring(records.best))
+	Add(L.REC_DISCOVERED, L.REC_OF:format(U.Thousands(records.discovered), U.Thousands(ns.Total())))
+	Add(L.REC_KILLED_KINDS, L.REC_OF:format(U.Thousands(records.killed), U.Thousands(ns.Total())))
+	Add(L.REC_TOTAL, U.Thousands(records.total))
+	Add(L.REC_DIED, U.Thousands(records.died))
+	Add(L.REC_STREAK, U.Thousands(records.streak))
+	Add(L.REC_BEST, U.Thousands(records.best))
 	out[#out + 1] = { header = L.REC_FEATS }
-	if records.most then Add(L.REC_MOST, L.REC_TIMES:format(Creature(records.most.id), records.most.count), records.most.id) end
-	if records.nemesis then Add(L.REC_NEMESIS, L.REC_TIMES:format(Creature(records.nemesis.id), records.nemesis.count), records.nemesis.id) end
-	if records.highest then Add(L.REC_HIGHEST, L.REC_LEVEL:format(Creature(records.highest.id), records.highest.level), records.highest.id) end
-	if records.firstKill then Add(L.REC_FIRST, Creature(records.firstKill.id), records.firstKill.id) end
-	Add(L.REC_RARES, tostring(records.rares))
-	Add(L.REC_ELITES, tostring(records.elites))
-	Add(L.REC_BOSSES, tostring(records.bosses))
+	if records.most then AddCreature(L.REC_MOST, records.most.id, ns.Times(records.most.count)) end
+	if records.nemesis then AddCreature(L.REC_NEMESIS, records.nemesis.id, ns.Times(records.nemesis.count)) end
+	if records.highest then AddCreature(L.REC_HIGHEST, records.highest.id, L.LEVEL:format(records.highest.level)) end
+	if records.firstKill then AddCreature(L.REC_FIRST, records.firstKill.id) end
+	Add(L.REC_RARES, U.Thousands(records.rares))
+	Add(L.REC_ELITES, U.Thousands(records.elites))
+	Add(L.REC_BOSSES, U.Thousands(records.bosses))
 	if records.kindMost then Add(L.REC_KIND_MOST, records.kindMost) end
 	-- (each kind: how many met and killed of how many)
 	local kinds = {}
@@ -133,22 +140,23 @@ local function RecordRows()
 	out[#out + 1] = { header = L.REC_KINDS }
 	for kind = 1, 10 do
 		local count = kinds[kind]
-		if count then Add(L["KIND_" .. kind], L.REC_KIND_VALUE:format(count.killed, count.of, math.floor(count.killed / count.of * 100 + 0.5))) end
+		if count then Add(L["KIND_" .. kind], L.REC_KIND_VALUE:format(U.Thousands(count.killed), U.Thousands(count.of), math.floor(count.killed / count.of * 100 + 0.5))) end
 	end
 	-- (with the counts above: never under the import's heading)
 	if records.zone then
-		Add(L.REC_ZONE, L.REC_ZONE_VALUE:format(U.AreaName(records.zone.area) or "?", math.floor(records.zone.done / records.zone.of * 100 + 0.5)))
+		out[#out + 1] = { name = U.AreaName(records.zone.area) or "?", chip = L.REC_ZONE,
+			value = L.REC_ZONE_VALUE:format(math.floor(records.zone.done / records.zone.of * 100 + 0.5)) }
 	end
 	-- Bringing your counts from another addon (KillTrack, while it is loaded too), or taking the last import back.
 	local preview = ns.ImportPreview()
 	local undo = ns.Journal().importUndo
 	if preview or undo then out[#out + 1] = { header = L.IMPORT_HEADER } end
 	if preview then
-		out[#out + 1] = { name = L.IMPORT_FROM:format(preview.source), value = L.IMPORT_COUNT:format(#preview.changes),
+		out[#out + 1] = { name = L.IMPORT_FROM:format(preview.source), value = L.IMPORT_COUNT:format(U.Thousands(#preview.changes)),
 			run = function() ns.AskImport() end, tip = L.IMPORT_TIP }
 	end
 	if type(undo) == "table" then
-		out[#out + 1] = { name = L.IMPORT_UNDO:format(undo.source or "?"), value = "", run = function()
+		out[#out + 1] = { name = L.IMPORT_UNDO:format(undo.source or "?"), run = function()
 			Skin.Ask(L.IMPORT_UNDO_ASK, function() ns.ImportUndo() end)
 		end }
 	end
@@ -160,18 +168,16 @@ local function Summary()
 	local records = ns.Records()
 	local total = ns.Total()
 	local share = total > 0 and records.discovered / total or 0
-	window.summary:SetText(L.DISCOVERED:format(Skin.Colorize(BreakUpLargeNumbers and BreakUpLargeNumbers(records.discovered) or records.discovered, "gold"),
-		BreakUpLargeNumbers and BreakUpLargeNumbers(total) or total, math.floor(share * 100 + 0.5)))
+	window.summary:SetText(L.DISCOVERED:format(Skin.Colorize(U.Thousands(records.discovered), "gold"), U.Thousands(total),
+		math.floor(share * 100 + 0.5)))
 	window.progress:Set(share)
-	window.stats:SetText(L.STATS_LINE:format(Skin.Colorize(BreakUpLargeNumbers and BreakUpLargeNumbers(records.total) or records.total, "gold"),
-		Skin.Colorize(records.best, "gold")))
+	window.stats:SetText(L.STATS_LINE:format(Skin.Colorize(U.Thousands(records.total), "gold"), Skin.Colorize(U.Thousands(records.best), "gold")))
 end
 
 -- A creature's portrait in a row: round, in a ring the colour of its rank (gold elite, blue rare, red boss); a
 -- question mark, faint, before you met it.
 local RING = { [1] = { "gold", 0.85 }, [2] = { "blue", 0.9 }, [3] = { "bad", 0.9 }, [4] = { "blue", 0.9 } } -- (a role, its alpha)
 local function Portrait(row, creature, met)
-	if not row.icon then return end
 	if not row.round then
 		local size = row.icon:GetWidth() - 2
 		row.round = Skin.RoundPortrait(row.icon, size)
@@ -196,90 +202,90 @@ local function Portrait(row, creature, met)
 	end
 end
 
+local function DrawRecords()
+	local rows, chosen = RecordRows(), ns.CardShown()
+	recordList:Clamp(#rows)
+	for index, row in ipairs(recordList.rows) do
+		local entry = rows[recordList.offset + index]
+		if entry and not entry.header then
+			-- (a creature's or a zone's name cut short: whole under the mouse)
+			local tip = entry.tip or entry.id and function() return Skin.WholeTip(row.name, L.OPEN_CARD, row) end or nil
+			row:Fill({ name = entry.name, id = entry.id, run = entry.run, tip = tip,
+				color = Skin.COLORS[entry.run and "gold" or entry.chip and "text" or "soft"] },
+				entry.id ~= nil and entry.id == chosen, { value = Skin.Colorize(entry.value or "", "text") }, entry.chip, "grey")
+		else
+			row:Fill(entry)
+		end
+	end
+end
+
+local function DrawCreatures()
+	Gather()
+	list:Clamp(#entries)
+	local chosen = ns.CardShown()
+	for index, row in ipairs(list.rows) do
+		local entry = entries[list.offset + index]
+		if entry then
+			local creature = entry.creature
+			local rank = ns.RANKS[creature.rank]
+			local tip
+			local hidden = ns.Hidden(creature, entry.met)
+			if not entry.met then
+				local where = {}
+				for _, area in ipairs(creature.zones) do where[#where + 1] = U.AreaName(area) or "?" end
+				tip = { L.NOT_MET, hidden and L.SURPRISE_KEPT or L.LIVES_IN:format(table.concat(where, ", ")) }
+			end
+			row:Fill({ name = entry.met and creature.name or L.UNKNOWN_NAME, id = creature.id, icon = UNKNOWN_ICON,
+				color = not entry.met and Skin.COLORS.muted or nil, tip = tip },
+				creature.id == chosen, { level = hidden and "?" or ns.Levels(creature),
+					kills = entry.kills > 0 and Skin.Colorize(L.TIMES_SHORT:format(U.Thousands(entry.kills)), "gold") or "" },
+				entry.met and rank and L[rank] or nil, ns.RANK_TONES[creature.rank])
+			-- (its portrait once met; a question mark before)
+			Portrait(row, creature, entry.met)
+		else
+			row:Fill(nil)
+		end
+	end
+	-- (a search that finds nothing: said, and that it knows only the creatures you met)
+	list.empty:SetText(query ~= "" and L.SEARCH_EMPTY or L.EMPTY)
+	list.empty:SetShown(#entries == 0)
+end
+
 local function Draw()
 	if not (window and window:IsShown()) then return end
 	Summary()
 	local records = page == "records"
-	search:SetShown(not records)
-	kindBox:SetShown(not records)
-	local rowsShown = records and RecordRows() or nil
-	if not records then Gather() end
-	local total = records and #rowsShown or #entries
-	list:Clamp(total)
-	local chosen = ns.CardShown()
-	for index, row in ipairs(list.rows) do
-		local at = list.offset + index
-		if records then
-			local entry = rowsShown[at]
-			if entry and entry.header then
-				row:Fill({ header = entry.header })
-			elseif entry then
-				row:Fill({ name = entry.name, icon = nil, id = entry.id, run = entry.run, color = entry.run and Skin.COLORS.gold or Skin.COLORS.soft,
-					tip = entry.tip or (entry.id and L.OPEN_CARD or nil) }, entry.id ~= nil and entry.id == chosen,
-					{ level = "", kills = Skin.Colorize(entry.value, "text") })
-				if row.icon then row.icon:Hide() end
-				if row.round then row.round:Hide() row.round.ring:Hide() end
-			else
-				row:Fill(nil)
-			end
-		else
-			local entry = entries[at]
-			if entry then
-				local creature = entry.creature
-				local rank = ns.RANKS[creature.rank]
-				local tip
-				local hidden = ns.Hidden(creature, entry.met)
-				if not entry.met then
-					local where = {}
-					for _, area in ipairs(creature.zones) do where[#where + 1] = U.AreaName(area) or "?" end
-					tip = { L.NOT_MET, hidden and L.SURPRISE_KEPT or L.LIVES_IN:format(table.concat(where, ", ")) }
-				end
-				row:Fill({ name = entry.met and creature.name or L.UNKNOWN_NAME, id = creature.id, icon = UNKNOWN_ICON,
-					color = not entry.met and Skin.COLORS.muted or nil, tip = tip },
-					creature.id == chosen, { level = hidden and "?" or ns.Levels(creature), kills = entry.kills > 0 and Skin.Colorize(L.TIMES_SHORT:format(entry.kills), "gold") or "" },
-					entry.met and rank and L[rank] or nil, rank and (creature.rank == 3 and "red" or creature.rank == 1 and "gold" or "blue") or nil)
-				-- (its portrait once met; a question mark before)
-				if row.icon then
-					row.icon:Show()
-					Portrait(row, creature, entry.met)
-				end
-			else
-				row:Fill(nil)
-			end
-		end
-	end
+	for _, piece in ipairs({ search, kindBox, list }) do piece:SetShown(not records) end
+	recordList:SetShown(records)
+	if records then DrawRecords() else DrawCreatures() end
 	-- (on "Here": this zone's creatures met and killed, a golden line)
 	local zone = page == "here" and zoneCount.of > 0
 	window.zone:SetShown(zone)
 	window.zoneLine:SetShown(zone)
 	if zone then
-		window.zone:SetText(L.ZONE_LINE:format(Clean(U.Safe(GetZoneText)) or "",zoneCount.met, zoneCount.of, zoneCount.killed))
+		window.zone:SetText(L.ZONE_LINE:format(Clean(U.Safe(GetZoneText)) or "", zoneCount.met, zoneCount.of, zoneCount.killed))
 		window.zoneLine:Set(zoneCount.killed / zoneCount.of)
 	end
-	-- (the game look: its column titles written as they are, as the kit's own)
-	local Caps = (Skin.GameWindows and Skin.GameWindows()) and tostring or U.Upper
-	list.titles[1]:SetText(Caps(records and "" or L.COL_LEVEL))
-	list.titles[2]:SetText(Caps(records and "" or L.COL_KILLS))
-	-- (a search that finds nothing: said, and that it knows only the creatures you met)
-	list.empty:SetText(not records and query ~= "" and L.SEARCH_EMPTY or L.EMPTY)
-	list.empty:SetShown(total == 0)
 end
 
 local function Create()
 	local margin = Skin.Margin() + 8
-	local game = Skin.GameWindows and Skin.GameWindows()
+	local game = Skin.GameWindows()
 	-- (above the summary: the heading's room, or only the top line's in the game look)
 	local head = game and GAME_LINE or margin + 36
-	local tableHeight = 18 + ROWS * Skin.ROW.normal
+	local row = RowHeight()
 	-- (what the window holds besides its list: the list takes all the rest)
-	local chrome = margin + head + 20 + TabsRoom() + 20 + 10 + 24 + 10 + 8
+	local chrome = margin + head + 20 + TabsRoom() + SEARCH_ROOM + 18
+	-- (the heading's two texts side by side; the kit widens the least width with the words too, by half as much: once is enough)
+	local least = Wider(515) / (1 + math.max(0, Skin.TextScale() - 1) / 2)
 	window = Skin.Window({ name = "WandererBestiaryWindow", title = L.TITLE, settings = "ext:bestiary", help = L.HELP_TIP, helpPad = L.HELP_TIP_PAD,
 		point = { "CENTER", UIParent, "CENTER", -180, 40 }, save = "bestiaryPos",
-		key = "bestiary", width = WIDTH, height = chrome + tableHeight, minWidth = Wider(515), minHeight = chrome + 18 + 5 * Skin.ROW.normal,
-		maxWidth = 760, maxHeight = chrome + 18 + 30 * Skin.ROW.normal,
+		key = "bestiary", width = WIDTH, height = chrome + 18 + ROWS * row, minWidth = least, minHeight = chrome + 18 + 5 * row,
+		maxWidth = Wider(760), maxHeight = chrome + 18 + 27 * row,
 		Layout = function(self, width, height)
-			if not list then return end
+			if not recordList then return end
 			list:Resize(width - self.margin * 2, height - chrome)
+			recordList:Resize(width - self.margin * 2, height - chrome + SEARCH_ROOM)
 		end,
 		Build = function(self)
 			window = self
@@ -307,7 +313,7 @@ local function Create()
 		rule:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
 		tabs = Skin.Tabs(window, { { "here", L.TAB_HERE }, { "all", L.TAB_ALL }, { "records", L.TAB_RECORDS } }, function(key)
 			page = key
-			list.offset = 0
+			list.offset, recordList.offset = 0, 0
 			Draw()
 		end)
 		tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
@@ -333,24 +339,33 @@ local function Create()
 			Draw()
 		end, L.KIND_ANY, 140, 200)
 		kindBox:SetPoint("LEFT", search, "RIGHT", 10, 0)
+		local function Choose(entry)
+			if entry.run then return entry.run() end
+			if not entry.id then return end
+			if ns.CardShown() == entry.id and ns.CardOwner() == window then return ns.HideCard() end
+			ns.ShowCard(entry.id, window)
+			Draw()
+		end
 		list = Skin.Table(window, {
-			width = WIDTH - margin * 2, rows = ROWS, most = 40, nameLeast = Wider(200), nameMost = Wider(205), nameTitle = L.COL_CREATURE, nameSort = "name",
-			columns = { { key = "level", title = L.COL_LEVEL, width = 56, sort = "level", drop = 2 }, { key = "kills", title = L.COL_KILLS, width = Wider(150), sort = "kills", drop = 1, grow = 1 } },
+			width = WIDTH - margin * 2, rows = ROWS, most = 40, rowHeight = RowHeight(), nameLeast = 185, nameTitle = L.COL_CREATURE, nameSort = "name",
+			columns = { { key = "level", title = L.COL_LEVEL, width = 56, sort = "level", drop = 2 }, { key = "kills", title = L.COL_KILLS, width = 70, sort = "kills", drop = 1 } },
 			onSort = function(sort)
-				if page == "records" then return end
 				if sortBy == sort then descending = not descending else sortBy, descending = sort, sort == "kills" end
 				list:SetSort(sortBy, not descending)
 				Draw()
 			end,
-			onClick = function(entry)
-				if entry.run then return entry.run() end
-				if not entry.id then return end
-				if ns.CardShown() == entry.id and ns.CardOwner() == window then ns.HideCard() else ns.ShowCard(entry.id, window) end
-				Draw()
-			end,
-			onDraw = Draw,
+			onClick = Choose,
+			onDraw = function() if page ~= "records" then Draw() end end,
 		})
 		list:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -30)
+		-- Your records: no titles, no pictures, in the place of the search and the list.
+		recordList = Skin.Table(window, {
+			width = WIDTH - margin * 2, rows = ROWS, most = 40, rowHeight = RowHeight(), titles = false, icon = false, nameLeast = 150, nameMost = 250,
+			columns = { { key = "value", width = 150, grow = 1 } },
+			onClick = Choose,
+			onDraw = function() if page == "records" then Draw() end end,
+		})
+		recordList:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -10)
 		-- This zone's completion, between the search and the list.
 		window.zone = Skin.Text(window, "GameTooltipTextSmall", "soft")
 		window.zone:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -8)
@@ -380,11 +395,12 @@ function ns.Open(id)
 	if id then ns.ShowCard(id, window) end
 	Draw()
 end
+function ns.CardClosed() Draw() end -- (Card.lua: its line in the list no longer chosen)
 ns.Window = function() return window end -- (tests)
 function ns.ShowPage(key) -- (tests, the layout scenes)
 	if not window then return end
 	page = key
-	list.offset = 0
+	list.offset, recordList.offset = 0, 0
 	tabs:Select(key)
 	Draw()
 end
@@ -405,15 +421,15 @@ function ns.AskImport()
 	local preview = ns.ImportPreview()
 	if not preview then return end
 	if not preview.changes[1] then return W.Print(L.IMPORT_NOTHING:format(preview.source)) end
-	local lines = { L.IMPORT_ASK:format(preview.source, #preview.changes, preview.creatures, preview.unknown) }
+	local lines = { L.IMPORT_ASK:format(preview.source, U.Thousands(#preview.changes), U.Thousands(preview.creatures), U.Thousands(preview.unknown)) }
 	for at = 1, math.min(5, #preview.changes) do
 		local change = preview.changes[at]
-		lines[#lines + 1] = L.IMPORT_LINE:format(ns.Creature(change.id).name, change.from, change.to)
+		lines[#lines + 1] = L.IMPORT_LINE:format(ns.Creature(change.id).name, U.Thousands(change.from), U.Thousands(change.to))
 	end
-	if #preview.changes > 5 then lines[#lines + 1] = L.IMPORT_MORE:format(#preview.changes - 5) end
+	if #preview.changes > 5 then lines[#lines + 1] = L.IMPORT_MORE:format(U.Thousands(#preview.changes - 5)) end
 	Skin.Ask(table.concat(lines, "\n"), function()
 		local done = ns.ImportApply(preview)
-		W.Print(L.IMPORT_DONE:format(done, preview.source))
+		W.Print(done > 0 and L.IMPORT_DONE:format(U.Thousands(done), preview.source) or L.IMPORT_NOTHING:format(preview.source))
 	end)
 end
 
@@ -422,7 +438,7 @@ function ns.Milestone(id, count)
 	local settings = Settings()
 	if not (settings and settings.milestones) then return end
 	local creature = id and ns.Creature(id)
-	local text = creature and L.MILESTONE_ONE:format(creature.name, count) or L.MILESTONE_ALL:format(count)
+	local text = creature and L.MILESTONE_ONE:format(creature.name, U.Thousands(count)) or L.MILESTONE_ALL:format(U.Thousands(count))
 	W.Toast(L.MILESTONE_TITLE, text, { kicker = L.ADDON, corner = true, duration = 5, tone = "gold", kind = "bestiaryMilestone",
 		kindName = L.MILESTONE_KIND, hint = id and L.OPEN_CARD or nil, onClick = function() ns.Open(id) end })
 end
@@ -437,7 +453,7 @@ function ns.NoteFor(guid)
 	if not (id and ns.Known(id)) then return nil end
 	local db = ns.Journal()
 	local kills = db.kills[id]
-	if kills then return Skin.Colorize(L.NOTE_KILLED:format(kills), "kicker") end
+	if kills then return Skin.Colorize(L.NOTE_KILLED:format(U.Thousands(kills)), "kicker") end
 	if not db.seen[id] then return Skin.Colorize(L.NOTE_NEW, "gold") end
 	return Skin.Colorize(L.NOTE_MET, "muted")
 end
@@ -460,8 +476,8 @@ function WandererBestiary_Toggle() if ns.ready then ns.Toggle() end end
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
-	-- (built on Wanderer's API 21 (UnitNote, Skin.Beside's opts, the pad marks): an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 37 then return W.Print(L.NEEDS_WANDERER) end
+	-- (built on Wanderer's API 38 (U.Thousands): an older Wanderer is only asked to update, nothing of it is called)
+	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "bestiary",
 		addon = ADDON,
@@ -497,12 +513,12 @@ function ns.Init()
 	ns.ListenAsSet()
 	ns.OnChanged(Draw)
 	-- (its line under a creature's name: Wanderer's label, the game's tooltip)
-	if W.UnitNote then W.UnitNote(ns.NoteFor) end
+	W.UnitNote(ns.NoteFor)
 	GameTooltipNote()
 	-- For the other addons (Wanderer Quests' sheet, Wanderer Maps' atlas): a creature's card beside their window.
 	-- (Bestiary off: nothing known, no habitat, no name, no portrait; Show says it is off)
 	WandererBestiary = {
-		IsOn = function() return On() and true or false end,
+		IsOn = function() return On() end,
 		Known = function(id) return On() and ns.Known(id) or false end,
 		-- (where it lives, point by point, for Wanderer Maps' atlas: { { map, points = { { x, y } } } }; the surprise kept)
 		Habitat = function(id)

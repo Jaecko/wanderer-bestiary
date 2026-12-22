@@ -10,8 +10,6 @@ local L = ns.L
 local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
--- (an item's modified click, the game's way: Shift links it, Ctrl tries it on; true when handled)
-local ItemClick = U and U.ItemClick
 
 local WIDTH = 380
 local MODEL_HEIGHT = 210
@@ -27,11 +25,6 @@ local shown -- the creature shown
 local texts, rows, rules, used = {}, {}, {}, { texts = 0, rows = 0, rules = 0 }
 local items = {}
 
-local RANK_TONES = { [1] = "gold", [2] = "blue", [3] = "red", [4] = "blue" }
-
--- (the game look drawn: the game's own pieces where Wanderer draws its own)
-local function GameLook() return Skin.GameWindows and Skin.GameWindows() end
-
 -- The pieces, made once and used again at each drawing --------------------------------------------------------
 
 local function Text(template, role)
@@ -39,12 +32,11 @@ local function Text(template, role)
 	local text = texts[used.texts]
 	if not text then
 		text = Skin.Text(content, template, role)
-		text:SetJustifyH("LEFT")
 		texts[used.texts] = text
 	end
-	local c = Skin.COLORS[role or "text"] or Skin.COLORS.text
-	text:SetFontObject(Skin.FontFor and Skin.FontFor(template) or template)
-	text:SetTextColor(c[1], c[2], c[3])
+	text:SetFontObject(Skin.FontFor(template))
+	text:SetTextColor(Skin.RGB(role or "text"))
+	text:SetJustifyH("LEFT") -- (it may have been a line's value, on the right)
 	text:ClearAllPoints()
 	text:SetWidth(cardWide - Skin.Margin() * 2 - 24)
 	text:Show()
@@ -57,10 +49,9 @@ local function Row()
 	local row = rows[used.rows]
 	if not row then
 		row = CreateFrame("Button", nil, content)
-		row:SetHeight(Skin.ROW.compact)
 		row.hover = row:CreateTexture(nil, "BACKGROUND")
 		row.hover:SetAllPoints()
-		if Skin.HoverTint then Skin.HoverTint(row.hover) else row.hover:SetColorTexture(1, 1, 1, Skin.HOVER) end
+		Skin.HoverTint(row.hover)
 		row.hover:Hide()
 		row.icon = row:CreateTexture(nil, "ARTWORK")
 		row.icon:SetSize(18, 18)
@@ -74,7 +65,7 @@ local function Row()
 		row:SetScript("OnEnter", function(self)
 			if self.onClick then self.hover:Show() end
 			if self.spell then
-				if Skin.ShowGameTip then Skin.ShowGameTip(self, { spell = self.spell }, "ANCHOR_LEFT") end
+				Skin.ShowGameTip(self, { spell = self.spell }, "ANCHOR_LEFT")
 			elseif self.tip then
 				Skin.ShowTip(self, self.tip)
 			end
@@ -90,6 +81,7 @@ local function Row()
 		end)
 		rows[used.rows] = row
 	end
+	row:SetHeight(Skin.ROW.compact)
 	row:ClearAllPoints()
 	row:SetPoint("LEFT", content, "LEFT", 0, 0)
 	row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
@@ -109,7 +101,7 @@ local function Item(at)
 		Skin.ItemTooltip(square, function(self) return self.item end)
 		-- (a modified click, the game's way)
 		square:SetScript("OnMouseUp", function(self, button)
-			if button == "LeftButton" and self:IsMouseOver() and self.item then ItemClick((select(2, U.ItemInfo(self.item)))) end
+			if button == "LeftButton" and self:IsMouseOver() and self.item then U.ItemClick(self.item) end
 		end)
 		items[at] = square
 	end
@@ -130,7 +122,7 @@ local function GoTo(map, x, y, name)
 	return U.Go(map, x, y, name, info)
 end
 local function PlaceTip()
-	if Maps() and not (U.UsingPad and U.UsingPad()) then return { L.GO_THERE, Skin.Colorize(L.PLACE_KEYS, "blue") } end
+	if Maps() and not U.UsingPad() then return { L.GO_THERE, Skin.Colorize(L.PLACE_KEYS, "blue") } end
 	return L.GO_THERE
 end
 
@@ -145,7 +137,7 @@ end
 local function Kicker(words)
 	y = y + 14
 	-- (the game look: its gold section titles, written as they are, over the game's own divider)
-	local game = GameLook()
+	local game = Skin.GameWindows()
 	local text = Text(game and "GameFontNormal" or "GameTooltipTextSmall", "kicker")
 	text:SetText(game and words or U.Upper(words))
 	Place(text, 16)
@@ -171,7 +163,7 @@ local function Line(label, value)
 	local right = Text("GameTooltipText", "text")
 	right:SetJustifyH("RIGHT")
 	right:SetText(value)
-	right:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
+	right:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -y) -- (a little air before the scroll bar)
 	y = y + math.max(18, U.Measure(right, "GetStringHeight", 14) + 4)
 end
 
@@ -179,11 +171,6 @@ local function Words(words, role)
 	local text = Text("GameTooltipText", role or "muted")
 	text:SetText(words)
 	Place(text, U.Measure(text, "GetStringHeight", 14) + 6)
-end
-
-local function Number(value)
-	if not value then return "" end
-	return _G.BreakUpLargeNumbers and BreakUpLargeNumbers(value) or tostring(value)
 end
 
 local function Seconds(value)
@@ -201,13 +188,22 @@ local function Draw()
 	if not creature then return end
 	local db = ns.Journal()
 	local met, killed = db.seen[shown] ~= nil or db.kills[shown] ~= nil, db.kills[shown] ~= nil
-	-- The heading: its name (or "???"), its rank, its levels and kind.
+	local margin = Skin.Margin() + 8
+	-- The heading: its name (or "???"), its rank once met (as the list), its levels and kind, higher without a rank.
 	card.title:SetText(met and creature.name or L.UNKNOWN_NAME)
 	local rank = ns.RANKS[creature.rank]
-	card.rank:Set(rank and L[rank] or nil, RANK_TONES[creature.rank])
+	card.rank:Set(met and rank and L[rank] or nil, ns.RANK_TONES[creature.rank])
+	local chip = card.rank:IsShown() and 20 or 0
+	-- (in the game's frame the title is in its bar, unseen here: they are just under the bar)
+	card.levels:ClearAllPoints()
+	if card.gameArt then
+		card.levels:SetPoint("TOPLEFT", card, "TOPLEFT", margin, -8 - chip)
+	else
+		card.levels:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -6 - chip)
+	end
 	local kind = ns.KindName(creature)
 	local hidden = ns.Hidden and ns.Hidden(creature, met)
-	card.levels:SetText(L.LEVEL:format(hidden and "?" or ns.Levels(creature)) .. (kind and ("  \194\183  " .. kind) or ""))
+	card.levels:SetText(L.LEVEL:format(hidden and "?" or ns.Levels(creature)) .. (kind and (U.SEPARATOR .. kind) or ""))
 	-- The model: drawn once met, else its place empty with a question mark.
 	card.unknown:SetShown(not met)
 	card.model:SetShown(met)
@@ -218,15 +214,15 @@ local function Draw()
 		card.model:Frame()
 	end
 	local strip = {}
-	if db.kills[shown] then strip[#strip + 1] = L.STRIP_KILLS:format(Skin.Colorize(db.kills[shown], "gold")) end
-	if db.deaths[shown] then strip[#strip + 1] = L.STRIP_DEATHS:format(Skin.Colorize(db.deaths[shown], "bad")) end
-	card.strip:SetText(met and (strip[1] and table.concat(strip, "  \194\183  ") or L.STRIP_NONE) or "")
+	if db.kills[shown] then strip[#strip + 1] = L.STRIP_KILLS:format(Skin.Colorize(U.Thousands(db.kills[shown]), "gold")) end
+	if db.deaths[shown] then strip[#strip + 1] = L.STRIP_DEATHS:format(Skin.Colorize(U.Thousands(db.deaths[shown]), "bad")) end
+	card.strip:SetText(met and (strip[1] and table.concat(strip, U.SEPARATOR) or L.STRIP_NONE) or "")
 	-- Where it lives.
 	Kicker(L.SEC_WHERE)
 	if hidden then Words(L.SURPRISE_KEPT) end
 	for index, area in ipairs(hidden and {} or creature.zones) do
 		local row = Row()
-		Place(row, 24)
+		Place(row, Skin.ROW.compact)
 		row.icon:SetShown(false)
 		row.text:ClearAllPoints()
 		row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
@@ -249,18 +245,18 @@ local function Draw()
 		if not killed then
 			Words(L.LOCKED)
 		else
-			Line(L.HEALTH, Number(creature.health))
-			if creature.mana and creature.mana > 0 then Line(L.MANA, Number(creature.mana)) end
+			Line(L.HEALTH, U.Thousands(creature.health))
+			if creature.mana and creature.mana > 0 then Line(L.MANA, U.Thousands(creature.mana)) end
 			if creature.hitHigh and creature.hitHigh > 0 then
-				Line(L.BLOWS, L.BLOWS_VALUE:format(Number(creature.hitLow), Number(creature.hitHigh), Seconds(creature.swing)))
+				Line(L.BLOWS, L.BLOWS_VALUE:format(U.Thousands(creature.hitLow), U.Thousands(creature.hitHigh), Seconds(creature.swing)))
 			end
-			if creature.armor and creature.armor > 0 then Line(L.ARMOR, Number(creature.armor)) end
+			if creature.armor and creature.armor > 0 then Line(L.ARMOR, U.Thousands(creature.armor)) end
 			local spells = ns.Spells(creature)
 			if spells[1] then
 				Kicker(L.SEC_SPELLS)
 				for _, spell in ipairs(spells) do
 					local row = Row()
-					Place(row, 24)
+					Place(row, Skin.ROW.compact)
 					row.icon:SetShown(true)
 					row.icon:SetTexture(spell.icon)
 					row.text:ClearAllPoints()
@@ -287,13 +283,13 @@ local function Draw()
 		Kicker(L.SEC_YOURS)
 		local now = time()
 		if killed then
-			Line(L.KILLED, U.Plural(db.kills[shown], L.TIMES_ONE, L.TIMES))
+			Line(L.KILLED, ns.Times(db.kills[shown]))
 			if db.first[shown] then Line(L.FIRST_TIME, U.AgoWords(now - db.first[shown])) end
 			if db.last[shown] and db.kills[shown] > 1 then Line(L.LAST_TIME, U.AgoWords(now - db.last[shown])) end
 		else
 			Words(L.NOT_KILLED)
 		end
-		if db.deaths[shown] then Line(L.KILLED_YOU, U.Plural(db.deaths[shown], L.TIMES_ONE, L.TIMES)) end
+		if db.deaths[shown] then Line(L.KILLED_YOU, ns.Times(db.deaths[shown])) end
 		local loot = db.loot[shown]
 		if loot and next(loot) then
 			y = y + 6
@@ -315,9 +311,6 @@ local function Draw()
 			y = y + math.ceil(#list / perRow) * (ITEM_SIZE + 4)
 		end
 	end
-	content:SetHeight(math.max(1, y + 8))
-	scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), math.max(0, content:GetHeight() - scroll:GetHeight())))
-	bar:Set(content:GetHeight(), scroll:GetHeight(), scroll:GetVerticalScroll())
 	-- The way there, at its foot.
 	local map, x = ns.PlaceOnMap(creature)
 	-- (the surprise kept: no way there either)
@@ -327,8 +320,14 @@ local function Draw()
 	local atlas = type(maps) == "table" and maps.ShowHabitat ~= nil and (not maps.AtlasOn or maps.AtlasOn())
 	local canShow = met and not hidden and atlas and ns.Habitat(shown)[1] ~= nil
 	card.atlas:ClearAllPoints()
-	if card.go:IsShown() then card.atlas:SetPoint("LEFT", card.go, "RIGHT", 8, 0) else card.atlas:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", Skin.Margin() + 8, Skin.Margin() + 12) end
+	if card.go:IsShown() then card.atlas:SetPoint("LEFT", card.go, "RIGHT", 8, 0) else card.atlas:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", margin, margin) end
 	card.atlas:SetShown(canShow and true or false)
+	-- The words scroll down to those buttons, or to the card's foot without any.
+	local foot = card.go:IsShown() and card.go:GetHeight() or card.atlas:IsShown() and card.atlas:GetHeight() or nil
+	scroll:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -margin, margin + (foot and foot + 10 or 0))
+	content:SetHeight(math.max(1, y + 8))
+	scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), math.max(0, content:GetHeight() - scroll:GetHeight())))
+	bar:Set(content:GetHeight(), scroll:GetHeight(), scroll:GetVerticalScroll())
 end
 
 -- The window ---------------------------------------------------------------------------------------------------
@@ -340,7 +339,7 @@ local function MakeModel(parent)
 	holder.ground:SetAllPoints()
 	holder.ground:SetColorTexture(0.05, 0.06, 0.09, 0.85)
 	-- (the game look: a quiet grey edge, as the game's own model frames, no golden one)
-	Skin.Edges(holder, Skin.RGB(GameLook() and "muted" or "gold", 0.35))
+	Skin.Edges(holder, Skin.RGB(Skin.GameWindows() and "muted" or "gold", 0.35))
 	local model = Skin.Model3D(holder, { rotate = true, facing = 0.6, turnStep = 0.35, zoomLeast = ZOOM_LEAST, zoomMost = ZOOM_MOST, zoomStep = 0.15,
 		tip = L.MODEL_TIP, tipPad = L.MODEL_TIP_PAD })
 	model:SetPoint("TOPLEFT", 1, -1)
@@ -358,7 +357,6 @@ local function Create()
 	local margin = Skin.Margin() + 8
 	card = Skin.Window({ name = "WandererBestiaryCard", kind = "sheet", kicker = L.TITLE, title = "", sounds = false, gap = GAP,
 		key = "bestiaryCard", still = "height", width = WIDTH, height = ALONE_HEIGHT, minWidth = 340, maxWidth = 620,
-		pad = {},
 		onClose = function() ns.HideCard() end,
 		-- Where it stands: on the right of the window that asked when the screen has room, else on the left of it (and
 		-- of the window it is itself beside: a sheet beside its window), never over them nor moving them; room on neither
@@ -371,12 +369,15 @@ local function Create()
 				self:SetFrameStrata("MEDIUM")
 				self:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
 				self:SetHeight(ALONE_HEIGHT)
+				-- (a card already open changes hands without being shown again: its scale said here too)
+				self:SetScale(Skin.FitScale(self))
 				self.side = "center"
 			else
 				if self:GetParent() ~= owner then
 					self:SetParent(owner)
 					self:SetFrameLevel(owner:GetFrameLevel() + 10)
 				end
+				self:SetScale(1) -- (it has its owner's)
 				-- (the window it stands beside, when that one is further left: the card goes left of both)
 				local holder = owner:GetParent()
 				if not (holder and holder ~= UIParent and holder.GetLeft and (holder:GetLeft() or math.huge) < (owner:GetLeft() or 0)) then holder = nil end
@@ -411,19 +412,19 @@ local function Create()
 			self:RegisterForDrag("LeftButton")
 			self:SetScript("OnDragStart", function(frame) if not (owner and owner:IsShown()) then frame:StartMoving() end end)
 			self:SetScript("OnDragStop", function(frame) frame:StopMovingOrSizing() end)
+			-- (closed in any way: the list no longer shows its line as chosen)
+			self:HookScript("OnHide", function() ns.CardClosed() end)
 			-- (the creature's name in the title: the cross's room kept)
 			local title = self.title
 			title:SetPoint("RIGHT", self, "RIGHT", -margin - 18, 0)
 			title:SetWordWrap(true)
 			self.rank = Skin.Chip(self)
 			self.levels = Skin.Text(self, "GameTooltipText", "soft")
-			-- (in the game's frame the title is in its bar, unseen here: its rank and levels just under the bar)
+			-- (the levels go under it, or in its place: Draw)
 			if self.gameArt then
 				self.rank:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -8)
-				self.levels:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -28)
 			else
 				self.rank:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-				self.levels:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -26)
 			end
 			local model = MakeModel(self)
 			model:SetPoint("TOPLEFT", self.levels, "BOTTOMLEFT", 0, -10)
@@ -452,7 +453,7 @@ local function Create()
 			self.strip = Skin.Text(self, "GameTooltipTextSmall", "soft")
 			self.strip:SetPoint("TOP", model, "BOTTOM", 0, -6)
 			scroll:SetPoint("TOPLEFT", model, "BOTTOMLEFT", 0, -24)
-			scroll:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin + 34)
+			scroll:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin)
 			content = CreateFrame("Frame", nil, scroll)
 			content:SetSize(WIDTH - margin * 2, 1)
 			scroll:SetScrollChild(content)
@@ -479,7 +480,7 @@ function ns.ShowCard(id, beside)
 	if not card then Create() end
 	owner = beside
 	-- (alone, it takes the controller as a window of its own; beside another, it is that one's side sheet)
-	if Skin.PadWindow then Skin.PadWindow(card, { takes = beside == nil }) end
+	Skin.PadWindow(card, { takes = beside == nil })
 	local changed = shown ~= id
 	shown = id
 	card:Place()
@@ -502,6 +503,6 @@ function ns.Card() return card end -- (tests)
 ns.OnChanged(function()
 	if ns.CardShown() then
 		Draw()
-		if Skin.RefreshHover then Skin.RefreshHover(card) end
+		Skin.RefreshHover(card)
 	end
 end)
