@@ -11,12 +11,7 @@ local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 -- (an item's modified click, the game's way: Shift links it, Ctrl tries it on; true when handled)
-local ItemClick = U and rawget(U, "ItemClick") or function(link)
-	if link and IsModifiedClick() and HandleModifiedItemClick then
-		HandleModifiedItemClick(link)
-		return true
-	end
-end
+local ItemClick = U and U.ItemClick
 
 local WIDTH = 380
 local MODEL_HEIGHT = 210

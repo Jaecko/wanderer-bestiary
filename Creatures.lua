@@ -10,13 +10,7 @@ local U = W and W.Util
 local language = GetLocale and GetLocale() or "enUS"
 local EMPTY = {}
 
-local function Read(source)
-	local compile = loadstring or load
-	local made = type(source) == "string" and compile and compile(source)
-	if not made then return nil end
-	local ok, value = pcall(made)
-	return ok and type(value) == "table" and value or nil
-end
+local Read = U and U.ReadSource
 
 local rows, names, list
 local function Load()

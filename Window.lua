@@ -275,7 +275,7 @@ local function Create()
 	local chrome = margin + head + 20 + TabsRoom() + 20 + 10 + 24 + 10 + 8
 	window = Skin.Window({ name = "WandererBestiaryWindow", title = L.TITLE, settings = "ext:bestiary", help = L.HELP_TIP, helpPad = L.HELP_TIP_PAD,
 		point = { "CENTER", UIParent, "CENTER", -180, 40 }, save = "bestiaryPos",
-		key = "bestiary", width = WIDTH, height = chrome + tableHeight, minWidth = Wider(500), minHeight = chrome + 18 + 5 * Skin.ROW.normal,
+		key = "bestiary", width = WIDTH, height = chrome + tableHeight, minWidth = Wider(515), minHeight = chrome + 18 + 5 * Skin.ROW.normal,
 		maxWidth = 760, maxHeight = chrome + 18 + 30 * Skin.ROW.normal,
 		Layout = function(self, width, height)
 			if not list then return end
@@ -334,7 +334,7 @@ local function Create()
 		end, L.KIND_ANY, 140, 200)
 		kindBox:SetPoint("LEFT", search, "RIGHT", 10, 0)
 		list = Skin.Table(window, {
-			width = WIDTH - margin * 2, rows = ROWS, most = 40, nameLeast = Wider(200), nameTitle = L.COL_CREATURE, nameSort = "name",
+			width = WIDTH - margin * 2, rows = ROWS, most = 40, nameLeast = Wider(200), nameMost = Wider(205), nameTitle = L.COL_CREATURE, nameSort = "name",
 			columns = { { key = "level", title = L.COL_LEVEL, width = 56, sort = "level", drop = 2 }, { key = "kills", title = L.COL_KILLS, width = Wider(150), sort = "kills", drop = 1, grow = 1 } },
 			onSort = function(sort)
 				if page == "records" then return end
@@ -461,7 +461,7 @@ function WandererBestiary_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 21 (UnitNote, Skin.Beside's opts, the pad marks): an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 34 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 37 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "bestiary",
 		addon = ADDON,
