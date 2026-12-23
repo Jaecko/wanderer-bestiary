@@ -1,7 +1,7 @@
 # Wanderer Bestiary
 
 A bestiary of the creatures of the old world you may fight, dungeons and raids included, and your hunting log. Made for World of Warcraft Forever.
-An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wanderer 1.4.49 or later.
+An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wanderer 1.4.253 or later.
 
 - Every creature with its 3D model (drag to turn it, the wheel to bring it closer), its levels, rank and kind, where it lives (a click: the way there), its health, blows, armor and spells, the gold it carries.
 - A creature you never met stays in shadow; met, its model and name appear; killed once, its strength and spells. "Keep the surprise" hides the level and home of a boss, rare or elite you never met.
