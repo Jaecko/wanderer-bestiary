@@ -173,6 +173,21 @@ local function Words(words, role)
 	Place(text, U.Measure(text, "GetStringHeight", 14) + 6)
 end
 
+-- A creature that comes with it: its name (once you met it), how many, its own card.
+local function Companion(one, db)
+	local row, creature = Row(), ns.Creature(one.id)
+	Place(row, Skin.ROW.compact)
+	row.icon:Hide()
+	row.text:ClearAllPoints()
+	row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
+	row.text:SetPoint("RIGHT", row.more, "LEFT", -6, 0)
+	local met = db.seen[one.id] ~= nil or db.kills[one.id] ~= nil
+	row.text:SetText((met and creature.name or L.UNKNOWN_NAME) .. (one.count > 1 and " " .. Skin.Colorize(L.TIMES_SHORT:format(one.count), "gold") or ""))
+	row.more:Show()
+	row.tip = L.OPEN_CARD
+	row.onClick = function() ns.ShowCard(one.id, owner) end
+end
+
 local function Seconds(value)
 	return (("%.1f"):format(value)):gsub("%.0$", "")
 end
@@ -249,8 +264,27 @@ local function Draw()
 			if creature.mana and creature.mana > 0 then Line(L.MANA, U.Thousands(creature.mana)) end
 			if creature.hitHigh and creature.hitHigh > 0 then
 				Line(L.BLOWS, L.BLOWS_VALUE:format(U.Thousands(creature.hitLow), U.Thousands(creature.hitHigh), Seconds(creature.swing)))
+				local school = ns.BlowSchool(shown)
+				if school then Line(L.BLOWS_SCHOOL, school) end
 			end
 			if creature.armor and creature.armor > 0 then Line(L.ARMOR, U.Thousands(creature.armor)) end
+			local held = ns.HoldsBack(shown)
+			if held then Words(L.HELD:format(held), "soft") end
+			-- What does nothing to it, then its ways: who comes with it, whether it runs for help, its round.
+			local shrugs = ns.Shrugs(shown)
+			if shrugs[1] then
+				Kicker(L.SEC_IMMUNE)
+				Words(table.concat(shrugs, ", "), "warn")
+			end
+			local company, ways = ns.Company(shown), ns.Ways(shown)
+			if ns.Rounds(shown) then ways[#ways + 1] = L.ROUND end
+			if company[1] or ways[1] then
+				Kicker(L.SEC_HABITS)
+				if company[1] then Words(L.WITH, "soft") end
+				for _, one in ipairs(company) do Companion(one, db) end
+				if company[1] and ways[1] then y = y + 6 end
+				for _, words in ipairs(ways) do Words(words, "soft") end
+			end
 			local spells = ns.Spells(creature)
 			if spells[1] then
 				Kicker(L.SEC_SPELLS)

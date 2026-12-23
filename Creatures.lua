@@ -136,8 +136,8 @@ function ns.PlaceOnMap(creature, zone)
 	return map, place[1] / 100, place[2] / 100
 end
 
--- Where it lives, point by point, on the game's maps: { { map, points = { { x, y }, ... } (0 to 1) }, ... } (its
--- zones the most first); empty when nothing is known (a dungeon's creature). Read once, the first time it is asked.
+-- Where it lives, point by point, on the game's maps: { { map, points = { { x, y }, ... } (0 to 1),
+-- rounds = { points, ... } or nil }, ... } (its zones the most first); empty when nothing is known (a dungeon's creature). Read once, the first time it is asked.
 local habitats
 function ns.Habitat(id)
 	if not habitats then
@@ -167,6 +167,13 @@ function ns.Habitat(id)
 			end
 		end
 	end
+	-- (its rounds, on the maps they cross)
+	local walked = ns.Rounds(id)
+	for _, part in ipairs(out) do
+		part.rounds = walked and walked[part.map]
+		if walked then walked[part.map] = nil end
+	end
+	for map, paths in pairs(walked or EMPTY) do out[#out + 1] = { map = map, points = { paths[1][1] }, rounds = paths } end
 	return out
 end
 
