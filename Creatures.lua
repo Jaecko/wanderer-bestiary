@@ -1,13 +1,12 @@
 local _, ns = ...
 
 -- The creatures of the old world you may fight (Data.lua, built by build_bestiary.js from CMaNGOS and pfQuest):
--- read as text at login (nearly nothing), made into a table the first time the bestiary needs it. Their names:
--- English, yours over it (Names_*.lua, the toc loads only those two).
+-- read as text at login (nearly nothing), made into a table the first time the bestiary needs it. Their names are
+-- Wanderer's (CreatureName).
 
 local W = Wanderer
 local U = W and W.Util
 
-local language = GetLocale and GetLocale() or "enUS"
 local EMPTY = {}
 
 local Read = U and U.ReadSource
@@ -15,16 +14,11 @@ local Read = U and U.ReadSource
 -- (its settings, whether it is on, "it is off" said: the family's own; nothing of it with a Wanderer too old, Init stops there)
 ns.kit = W and W.ExtensionKit and W.ExtensionKit("bestiary", ns.L) or {}
 
-local rows, names, list
+local rows, list
 local function Load()
 	if rows then return end
 	rows = Read(ns.CREATURE_SOURCE) or {}
 	ns.CREATURE_SOURCE = nil
-	local sources = ns.NAME_SOURCES or {}
-	names = Read(sources.enUS) or {}
-	local yours = language ~= "enUS" and Read(sources[language]) or nil
-	for id, name in pairs(yours or EMPTY) do names[id] = name end
-	ns.NAME_SOURCES = nil
 end
 
 -- What the rank of a creature is called (its chip), and the ranks worth a chip.
@@ -46,7 +40,7 @@ function ns.Creature(id)
 	end
 	local marks = row[19] or 0
 	local creature = {
-		id = id, name = names[id] or ("#" .. id), low = row[1], high = row[2], rank = row[3], kind = row[4], family = row[5],
+		id = id, name = W.CreatureName(id) or ("#" .. id), low = row[1], high = row[2], rank = row[3], kind = row[4], family = row[5],
 		health = row[6], mana = row[7], hitLow = row[8], hitHigh = row[9], swing = (row[10] or 0) / 1000, armor = row[11],
 		models = row[12] or EMPTY, zones = row[13] or EMPTY, place = row[14] or EMPTY, side = row[15] or "", spells = row[16] or EMPTY,
 		goldLow = row[17] or 0, goldHigh = row[18] or 0,

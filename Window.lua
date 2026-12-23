@@ -16,7 +16,7 @@ local WIDTH, ROWS = 520, 10
 -- A row: its name and the chip under it.
 local function RowHeight() return Skin.ROW.normal + 4 end
 -- The search and the air under it (this zone's line there on "Here"), over the list: Records has none.
-local SEARCH_ROOM = 54
+local function SearchRoom() return Skin.GameWindows() and 54 or 60 end
 -- (larger words need a wider heading and longer lines)
 local function Wider(width) return math.floor(width * Skin.LineHeight(Skin.FontFor("GameTooltipText")) / Skin.LineHeight("GameTooltipText")) end
 -- (the game look: the summary's line from the window's top, its kills left of the "?" and the cog)
@@ -275,7 +275,7 @@ local function Create()
 	local head = game and GAME_LINE or margin + 36
 	local row = RowHeight()
 	-- (what the window holds besides its list: the list takes all the rest)
-	local chrome = margin + head + 20 + TabsRoom() + SEARCH_ROOM + 18
+	local chrome = margin + head + 20 + TabsRoom() + SearchRoom() + 18
 	-- (the heading's two texts side by side; the kit widens the least width with the words too, by half as much: once is enough)
 	local least = Wider(515) / (1 + math.max(0, Skin.TextScale() - 1) / 2)
 	window = Skin.Window({ name = "WandererBestiaryWindow", title = L.TITLE, settings = "ext:bestiary", help = L.HELP_TIP, helpPad = L.HELP_TIP_PAD,
@@ -285,7 +285,7 @@ local function Create()
 		Layout = function(self, width, height)
 			if not recordList then return end
 			list:Resize(width - self.margin * 2, height - chrome)
-			recordList:Resize(width - self.margin * 2, height - chrome + SEARCH_ROOM)
+			recordList:Resize(width - self.margin * 2, height - chrome + SearchRoom())
 		end,
 		Build = function(self)
 			window = self
@@ -327,6 +327,8 @@ local function Create()
 		end })
 		search:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -10)
 		search:SetWidth(240)
+		-- (as tall as the list of kinds beside it; the game's field keeps its own frame)
+		if not game then search:SetHeight(Skin.BUTTON.normal) end
 		kindBox = Skin.Dropdown(window, function()
 			local choices = { { id = 0, label = L.KIND_ANY } }
 			for kind = 1, 10 do
@@ -477,7 +479,7 @@ function WandererBestiary_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 38 (U.Thousands): an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "bestiary",
 		addon = ADDON,

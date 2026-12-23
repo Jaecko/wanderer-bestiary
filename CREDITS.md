@@ -2,7 +2,7 @@
 
 Wanderer Bestiary is free software under the GNU General Public License, version 3 or later (see LICENSE).
 
-Its creature data (Data.lua, Habitat.lua, HabitsData.lua and Names_*.lua) is generated from:
+Its creature data (Data.lua, Habitat.lua and HabitsData.lua; the names come from Wanderer) is generated from:
 
 - The CMaNGOS classic database, https://github.com/cmangos/classic-db (GNU GPL v3): the creatures, their levels,
   rank, kind and family, health, mana, blows, armour, models, spells and gold, their spawn places (habitat),

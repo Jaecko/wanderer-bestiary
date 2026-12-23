@@ -19,7 +19,7 @@ local ALONE_HEIGHT = 600
 local ITEM_SIZE = 28
 local ZOOM_LEAST, ZOOM_MOST = 0.6, 2.2
 
-local card, scroll, content, bar, owner
+local card, scroll, content, owner
 local cardWide, drawnWide = 380, nil -- (its width now, the width the words were last drawn for)
 local shown -- the creature shown
 local texts, rows, rules, used = {}, {}, {}, { texts = 0, rows = 0, rules = 0 }
@@ -112,8 +112,8 @@ end
 -- A place: the family's one grammar through Wanderer Maps (Shift+click a map link in the chat, Ctrl+click a step of
 -- the route, else followed); without it, the game's own pin.
 local function Maps()
-	local maps = _G.WandererMaps
-	return type(maps) == "table" and maps.Click ~= nil and (not maps.IsOn or maps.IsOn()) and maps or nil
+	local maps = U.Sister("WandererMaps")
+	return maps and maps.Click and maps or nil
 end
 local function GoTo(map, x, y, name)
 	local info = { kind = "creature", label = name }
@@ -138,7 +138,7 @@ local function Kicker(words)
 	y = y + 14
 	-- (the game look: its gold section titles, written as they are, over the game's own divider)
 	local game = Skin.GameWindows()
-	local text = Text(game and "GameFontNormal" or "GameTooltipTextSmall", "kicker")
+	local text = Text(game and "GameFontNormalSmall" or "GameTooltipTextSmall", "kicker")
 	text:SetText(game and words or U.Upper(words))
 	Place(text, 16)
 	used.rules = used.rules + 1
@@ -327,8 +327,9 @@ local function Draw()
 		local loot = db.loot[shown]
 		if loot and next(loot) then
 			y = y + 6
-			local label = Text("GameTooltipTextSmall", "label")
-			label:SetText(L.LOOTED)
+			local game = Skin.GameWindows()
+			local label = Text(game and "GameFontNormalSmall" or "GameTooltipTextSmall", game and "label" or "muted")
+			label:SetText(game and L.LOOTED or U.Upper(L.LOOTED))
 			Place(label, 18)
 			local list = {}
 			for item, count in pairs(loot) do list[#list + 1] = { item = item, count = count } end
@@ -349,9 +350,9 @@ local function Draw()
 	local map, x = ns.PlaceOnMap(creature)
 	-- (the surprise kept: no way there either)
 	card.go:SetShown(map ~= nil and x ~= nil and not hidden)
-	-- (Wanderer Maps there and its atlas on: a Maps that says so is asked, an older one taken at its word)
-	local maps = _G.WandererMaps
-	local atlas = type(maps) == "table" and maps.ShowHabitat ~= nil and (not maps.AtlasOn or maps.AtlasOn())
+	-- (Wanderer Maps there and its atlas on)
+	local maps = U.Sister("WandererMaps")
+	local atlas = maps and maps.ShowHabitat and maps.AtlasOn()
 	local canShow = met and not hidden and atlas and ns.Habitat(shown)[1] ~= nil
 	card.atlas:ClearAllPoints()
 	if card.go:IsShown() then card.atlas:SetPoint("LEFT", card.go, "RIGHT", 8, 0) else card.atlas:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", margin, margin) end
@@ -359,9 +360,7 @@ local function Draw()
 	-- The words scroll down to those buttons, or to the card's foot without any.
 	local foot = card.go:IsShown() and card.go:GetHeight() or card.atlas:IsShown() and card.atlas:GetHeight() or nil
 	scroll:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -margin, margin + (foot and foot + 10 or 0))
-	content:SetHeight(math.max(1, y + 8))
-	scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), math.max(0, content:GetHeight() - scroll:GetHeight())))
-	bar:Set(content:GetHeight(), scroll:GetHeight(), scroll:GetVerticalScroll())
+	scroll:SetTotal(y + 8)
 end
 
 -- The window ---------------------------------------------------------------------------------------------------
@@ -435,7 +434,7 @@ local function Create()
 				drawnWide = width
 				Draw()
 			else
-				bar:Set(content:GetHeight(), scroll:GetHeight(), scroll:GetVerticalScroll())
+				scroll:ScrollTo(scroll.offset)
 			end
 		end,
 		Build = function(self)
@@ -482,27 +481,14 @@ local function Create()
 			end, L.ON_ATLAS_DESC)
 			self.atlas:SetPoint("LEFT", self.go, "RIGHT", 8, 0)
 			-- What it says, scrolled by the wheel.
-			scroll = CreateFrame("ScrollFrame", nil, self)
+			scroll = Skin.Scroller(self)
 			-- (under the model, your log with it in one line: kills, deaths)
 			self.strip = Skin.Text(self, "GameTooltipTextSmall", "soft")
 			self.strip:SetPoint("TOP", model, "BOTTOM", 0, -6)
 			scroll:SetPoint("TOPLEFT", model, "BOTTOMLEFT", 0, -24)
 			scroll:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin)
-			content = CreateFrame("Frame", nil, scroll)
+			content = scroll.canvas
 			content:SetSize(WIDTH - margin * 2, 1)
-			scroll:SetScrollChild(content)
-			bar = Skin.ScrollBar(self, function(offset)
-				scroll:SetVerticalScroll(offset)
-				bar:Set(content:GetHeight(), scroll:GetHeight(), offset)
-			end)
-			bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", Skin.SCROLL_WIDTH, 0)
-			bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", Skin.SCROLL_WIDTH, 0)
-			scroll:EnableMouseWheel(true)
-			scroll:SetScript("OnMouseWheel", function(view, delta)
-				local most = math.max(0, content:GetHeight() - view:GetHeight())
-				view:SetVerticalScroll(math.max(0, math.min(most, view:GetVerticalScroll() - delta * 40)))
-				bar:Set(content:GetHeight(), view:GetHeight(), view:GetVerticalScroll())
-			end)
 		end })
 	card:Hide()
 end
@@ -519,7 +505,7 @@ function ns.ShowCard(id, beside)
 	shown = id
 	card:Place()
 	card:Show()
-	if changed then scroll:SetVerticalScroll(0) end
+	if changed then scroll:ScrollTo(0) end
 	Draw()
 	Skin.Get(card):Layout()
 	return true
