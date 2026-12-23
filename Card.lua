@@ -129,8 +129,8 @@ end
 -- The drawing ----------------------------------------------------------------------------------------------------
 
 local y
-local function Place(region, height, x)
-	region:SetPoint("TOPLEFT", content, "TOPLEFT", x or 0, -y)
+local function Place(region, height)
+	region:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
 	y = y + height
 end
 
@@ -218,7 +218,7 @@ local function Draw()
 	end
 	local kind = ns.KindName(creature)
 	local hidden = ns.Hidden and ns.Hidden(creature, met)
-	card.levels:SetText(L.LEVEL:format(hidden and "?" or ns.Levels(creature)) .. (kind and (U.SEPARATOR .. kind) or ""))
+	card.levels:SetText(L.LEVEL_SOME:format(hidden and "?" or ns.Levels(creature)) .. (kind and (U.SEPARATOR .. kind) or ""))
 	-- The model: drawn once met, else its place empty with a question mark.
 	card.unknown:SetShown(not met)
 	card.model:SetShown(met)

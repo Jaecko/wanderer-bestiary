@@ -120,7 +120,7 @@ local function RecordRows()
 	out[#out + 1] = { header = L.REC_FEATS }
 	if records.most then AddCreature(L.REC_MOST, records.most.id, ns.Times(records.most.count)) end
 	if records.nemesis then AddCreature(L.REC_NEMESIS, records.nemesis.id, ns.Times(records.nemesis.count)) end
-	if records.highest then AddCreature(L.REC_HIGHEST, records.highest.id, L.LEVEL:format(records.highest.level)) end
+	if records.highest then AddCreature(L.REC_HIGHEST, records.highest.id, L.LEVEL_SOME:format(records.highest.level)) end
 	if records.firstKill then AddCreature(L.REC_FIRST, records.firstKill.id) end
 	Add(L.REC_RARES, U.Thousands(records.rares))
 	Add(L.REC_ELITES, U.Thousands(records.elites))
@@ -477,7 +477,7 @@ function WandererBestiary_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 38 (U.Thousands): an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "bestiary",
 		addon = ADDON,

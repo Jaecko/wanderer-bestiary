@@ -512,11 +512,9 @@ function ns.Listen(on)
 			end
 		end)
 	end
-	for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UNIT_HEALTH", "UNIT_FLAGS",
+	U.Hear(listener, { "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UNIT_HEALTH", "UNIT_FLAGS",
 		"UNIT_THREAT_LIST_UPDATE", "LOOT_READY", "LOOT_OPENED", "CHAT_MSG_COMBAT_XP_GAIN", "ENCOUNTER_END",
-		"PLAYER_DEAD", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
-		if on then pcall(listener.RegisterEvent, listener, event) else pcall(listener.UnregisterEvent, listener, event) end
-	end
+		"PLAYER_DEAD", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }, on and true or false)
 end
 
 -- On when the bestiary and its log are (its settings changed: again).
