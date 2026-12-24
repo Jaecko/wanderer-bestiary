@@ -1,17 +1,6 @@
-# BigWigs packager: the zip is the addon folder "WandererBestiary", the changelog of the version is CHANGELOG.md
-# (written at each release from the full changelog).
+# A module of Wanderer: packaged with it, from github.com/Jaecko/wanderer (its .pkgmeta takes this repository at the
+# version published). Nothing is published from here.
 package-as: WandererBestiary
-
-manual-changelog:
-  filename: CHANGELOG.md
-  markup-type: markdown
 
 ignore:
   - README.md
-
-# Shown on CurseForge: Wanderer Bestiary needs Wanderer, and pairs with Wanderer Quests and Wanderer Maps.
-required-dependencies:
-  - wanderer
-optional-dependencies:
-  - wanderer-quests
-  - wanderer-maps
